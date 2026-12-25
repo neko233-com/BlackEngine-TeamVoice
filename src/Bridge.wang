@@ -1,0 +1,30 @@
+// BlackEngine-TeamVoice — host audio bridge facade.
+// Unbound sessions always return "unsupported: platform audio bridge not bound".
+import "Const.wang" as c;
+import "Frame.wang" as f;
+import "Types.wang" as t;
+import "Session.wang" as s;
+
+@Version("1")
+
+pub fn UnsupportedMessage() -> string { return c.UNSUPPORTED_BRIDGE; }
+pub fn HostOwnedMessage() -> string { return c.BRIDGE_HOST_OWNED_MESSAGE; }
+
+pub fn NewBridgeDescriptor(name: string, captureHandle: int64, renderHandle: int64) -> t.AudioBridge {
+    return new t.AudioBridge {
+        Ready: true, Name: name, CaptureHandle: captureHandle,
+        RenderHandle: renderHandle, SampleRateHz: c.SAMPLE_RATE_HZ
+    };
+}
+
+pub fn BindBridge(session: s.Session, bridge: t.AudioBridge, name: string) -> bool {
+    return session.BindBridge(bridge, name);
+}
+pub fn IsBridgeBound(session: s.Session) -> bool { return session.IsBridgeBound(); }
+pub fn Capture(session: s.Session) -> t.BridgeResult { return session.Capture(); }
+pub fn Render(session: s.Session, packet: f.FramePacket) -> t.BridgeResult {
+    return session.Render(packet);
+}
+pub fn PrepareRender(session: s.Session, packet: f.FramePacket) -> f.FramePacket {
+    return session.PrepareRender(packet);
+}

@@ -1,0 +1,74 @@
+// BlackEngine-TeamVoice — protocol and simulation constants.
+// Pure Wang, no host audio or network access, deterministic fixed ticks.
+
+// Public feature macro name. tools/sdk-macros.ps1 can gate inclusion via FEATURE_TEAMVOICE.
+pub let FEATURE_TEAMVOICE: string = "FEATURE_TEAMVOICE";
+
+// Explicit result until a real host capture/render bridge is injected.
+pub let UNSUPPORTED_BRIDGE: string = "unsupported: platform audio bridge not bound";
+
+// Codec identifiers carried in the frame header.
+pub let CODEC_PCM16: int32 = 2;
+pub let CODEC_OPUS: int32 = 1;
+
+// Audio and tick clock: 1 tick = 1 ms, 16000 Hz, 10 ms mono PCM16 frame.
+pub let VOICE_TICK_HZ: int32 = 1000;
+pub let SAMPLE_RATE_HZ: int32 = 16000;
+pub let FRAME_DURATION_TICKS: int64 = 10;
+pub let PCM_FRAME_SAMPLES: int32 = 160;
+pub let PCM_FRAME_BYTES: int32 = 320;
+
+// Fixed frame envelope: 16-byte header + fixed PCM16 payload = 336 bytes.
+pub let HEADER_BYTES: int32 = 16;
+pub let FRAME_BYTES: int32 = 336;
+pub let FRAME_VERSION: int32 = 1;
+pub let FRAME_MAGIC_0: int32 = 84;
+pub let FRAME_MAGIC_1: int32 = 86;
+
+// Header flag weights (arithmetic encoding; no bitwise operators).
+pub let FLAG_PRIORITY: int32 = 1;
+pub let FLAG_PTT: int32 = 2;
+pub let FLAG_VOX: int32 = 4;
+pub let FLAG_END_OF_TALK: int32 = 8;
+pub let FLAG_MASK: int32 = 15;
+
+// Session states: idle -> joining -> joined -> room <-> muted -> leaving -> idle.
+pub let STATE_IDLE: int32 = 0;
+pub let STATE_JOINING: int32 = 1;
+pub let STATE_JOINED: int32 = 2;
+pub let STATE_ROOM: int32 = 3;
+pub let STATE_MUTED: int32 = 4;
+pub let STATE_LEAVING: int32 = 5;
+
+// Talk modes.
+pub let MODE_PTT: int32 = 0;
+pub let MODE_VOX: int32 = 1;
+
+// Fixed-point Q16 gain / amplitude scale on int64. 65536 = 1.0.
+pub let GAIN_Q16_ONE: int64 = 65536;
+pub let GAIN_Q16_MAX: int64 = 262144;
+pub let VOX_ENTER_Q16: int64 = 4096;
+pub let VOX_EXIT_Q16: int64 = 2048;
+pub let VOX_HOLD_TICKS: int64 = 120;
+
+// Deterministic handshake/leave durations and bounded diagnostic state.
+pub let JOIN_HANDSHAKE_TICKS: int64 = 50;
+pub let LEAVE_TIMEOUT_TICKS: int64 = 20;
+pub let MAX_SEQUENCE_GAP: int64 = 64;
+pub let MAX_EVENTS: int32 = 64;
+pub let MAX_MEMBERS: int32 = 64;
+pub let DEFAULT_JITTER_CAPACITY: int32 = 16;
+pub let DEFAULT_JITTER_TARGET: int32 = 3;
+
+// Jitter push result codes.
+pub let JITTER_OK: int32 = 0;
+pub let JITTER_DUPLICATE: int32 = 1;
+pub let JITTER_LATE: int32 = 2;
+pub let JITTER_DROP_OLDEST: int32 = 3;
+
+// Bridge result codes.
+pub let BRIDGE_UNSUPPORTED: int32 = 0;
+pub let BRIDGE_OK: int32 = 1;
+pub let BRIDGE_INVALID_FRAME: int32 = 2;
+pub let BRIDGE_HOST_OWNED: int32 = 3;
+pub let BRIDGE_HOST_OWNED_MESSAGE: string = "host_bridge_active: platform host owns capture/render";

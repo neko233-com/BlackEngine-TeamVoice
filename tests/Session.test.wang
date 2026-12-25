@@ -1,0 +1,146 @@
+import "../src/Lib.wang" as tv;
+import "../src/Session.wang" as session;
+
+fn roomSession(mode: int32) -> session.Session {
+    let s = tv.NewSession("room-7", "p1", mode);
+    Assert(tv.Join(s, "room-7", "p1"));
+    tv.Step(s, 50);
+    AssertEq(s.State, 2);
+    Assert(tv.EnterRoom(s));
+    AssertEq(s.State, 3);
+    return s;
+}
+
+@Test
+fn session_state_machine_deterministic_transitions(){
+    let s = tv.NewSession("room-7", "p1", 0);
+    AssertEq(s.State, 0);
+    AssertEq(tv.StateName(s.State), "idle");
+    Assert(!tv.EnterRoom(s));
+    Assert(!tv.SetMuted(s, true));
+    Assert(!tv.Leave(s));
+    Assert(tv.Join(s, "room-7", "p1"));
+    AssertEq(tv.StateName(s.State), "joining");
+    Assert(!tv.Join(s, "room-8", "p1"));
+    tv.Step(s, 10);
+    AssertEq(s.State, 1);
+    tv.Step(s, 40);
+    AssertEq(s.State, 2);
+    AssertEq(tv.StateName(s.State), "joined");
+    Assert(tv.EnterRoom(s));
+    AssertEq(tv.StateName(s.State), "room");
+    Assert(tv.SetMuted(s, true));
+    AssertEq(tv.StateName(s.State), "muted");
+    Assert(!tv.IsSpeaking(s));
+    Assert(tv.SetMuted(s, false));
+    AssertEq(s.State, 3);
+    Assert(tv.Leave(s));
+    AssertEq(tv.StateName(s.State), "leaving");
+    tv.Step(s, 20);
+    AssertEq(tv.StateName(s.State), "idle");
+    AssertEq(s.RoomId, "");
+    AssertEq(s.Members.Len(), 0);
+}
+
+@Test
+fn membership_stable_ids_and_per_member_gain(){
+    let s = roomSession(0);
+    Assert(tv.AddMember(s, "u2", "Alice", true));
+    Assert(tv.AddMember(s, "u3", "Bob", false));
+    Assert(!tv.AddMember(s, "u2", "Dup", false));
+    Assert(!tv.AddMember(s, "", "Empty", false));
+    AssertEq(tv.MemberCount(s), 2);
+    AssertEq(tv.MemberAt(s, 0).Id, "u2");
+    AssertEq(tv.MemberAt(s, 1).Id, "u3");
+    Assert(tv.FindMember(s, "u2").PrioritySpeaker);
+    Assert(!tv.FindMember(s, "u3").PrioritySpeaker);
+    Assert(tv.SetMemberGain(s, "u2", 32768));
+    AssertEq(tv.MemberGainFor(s, "u2"), 32768);
+    AssertEq(tv.MemberGainFor(s, "unknown"), 65536);
+    Assert(tv.SetMemberPriority(s, "u3", true));
+    Assert(tv.FindMember(s, "u3").PrioritySpeaker);
+    Assert(tv.SetMemberMuted(s, "u3", true));
+    Assert(tv.FindMember(s, "u3").Muted);
+    Assert(tv.RemoveMember(s, "u2"));
+    AssertEq(tv.MemberCount(s), 1);
+    AssertEq(tv.MemberAt(s, 0).Id, "u3");
+}
+
+@Test
+fn ptt_voice_gating_priority_and_outbound_gain(){
+    let s = roomSession(0);
+    let pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 8000);
+    Assert(!tv.IsSpeaking(s));
+    AssertEq(tv.BuildOutboundFrame(s, pcm, false).Len(), 0);
+    Assert(tv.SetPrioritySpeaker(s, true));
+    tv.SetGain(s, 32768);
+    Assert(tv.SetPtt(s, true));
+    Assert(tv.IsSpeaking(s));
+    let frame = tv.BuildOutboundFrame(s, pcm, true);
+    AssertEq(frame.Len(), 336);
+    let p = tv.UnpackFrame(frame);
+    Assert(p.Valid);
+    AssertEq(p.Seq, 0);
+    AssertEq(p.TimestampTicks, 50);
+    Assert(tv.HasFlag(p.Flags, 1));
+    Assert(tv.HasFlag(p.Flags, 2));
+    Assert(tv.HasFlag(p.Flags, 8));
+    AssertEq(tv.GetPcmSample(p.Pcm, 0), 4000);
+    AssertEq(s.OutFrames, 1);
+    Assert(tv.SetMuted(s, true));
+    Assert(!tv.IsSpeaking(s));
+    AssertEq(tv.BuildOutboundFrame(s, pcm, false).Len(), 0);
+    Assert(tv.SetMuted(s, false));
+    Assert(tv.SetPtt(s, false));
+    Assert(!tv.IsSpeaking(s));
+}
+
+@Test
+fn vox_enter_hold_and_close_on_ticks(){
+    let s = roomSession(1);
+    Assert(!tv.AnalyzeVox(s, 1000));
+    Assert(tv.AnalyzeVox(s, 5000));
+    Assert(tv.IsSpeaking(s));
+    tv.Step(s, 60);
+    Assert(tv.AnalyzeVox(s, 3000));
+    Assert(tv.IsSpeaking(s));
+    tv.Step(s, 130);
+    Assert(!tv.IsSpeaking(s));
+    Assert(!tv.AnalyzeVox(s, 100));
+    Assert(tv.SetPtt(s, true) == false);
+    AssertEq(s.LastError, "mode_not_ptt");
+    Assert(tv.SetMode(s, 0));
+    Assert(tv.SetPtt(s, true));
+    Assert(tv.IsSpeaking(s));
+}
+
+@Test
+fn loss_reorder_duplicate_detection_and_playout(){
+    let s = roomSession(0);
+    Assert(tv.AddMember(s, "u2", "Alice", false));
+    let pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 555);
+    let f0 = tv.PackFrame(0, 0, 2, 2, pcm);
+    let f1 = tv.PackFrame(1, 10, 2, 2, pcm);
+    let f4 = tv.PackFrame(4, 40, 2, 2, pcm);
+    let f2 = tv.PackFrame(2, 20, 2, 2, pcm);
+    let f3 = tv.PackFrame(3, 30, 2, 2, pcm);
+    AssertEq(tv.SubmitFrame(s, "u2", f0), 0);
+    AssertEq(tv.SubmitFrame(s, "u2", f4), 0);
+    AssertEq(s.LostFrames, 3);
+    AssertEq(tv.SubmitFrame(s, "u2", f2), 0);
+    AssertEq(s.ReorderedFrames, 1);
+    AssertEq(tv.SubmitFrame(s, "u2", f3), 0);
+    AssertEq(tv.SubmitFrame(s, "u2", f4), 1);
+    AssertEq(s.DuplicateFrames, 1);
+    AssertEq(tv.SubmitFrame(s, "u2", Bytes.New(4)), 1);
+    AssertEq(s.InFrames, 5);
+    AssertEq(s.LastSeq, 4);
+    let m = tv.FindMember(s, "u2");
+    Assert(m.Speaking);
+    AssertEq(m.LastSeq, 3);
+    let out0 = tv.Step(s, 10);
+    Assert(out0.Valid);
+    AssertEq(out0.Seq, 0);
+    AssertEq(out0.SenderId, "u2");
+    AssertEq(s.PlayedFrames, 1);
+}

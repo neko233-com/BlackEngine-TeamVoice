@@ -1,0 +1,115 @@
+// BlackEngine-TeamVoice — pure Wang, AOT-ready low-level voice core.
+// No microphone, speaker, network or wall-clock access. Hosts inject an
+// AudioBridge descriptor for real capture/render; until then Capture/Render
+// explicitly return "unsupported: platform audio bridge not bound".
+import "Const.wang" as consts;
+import "Frame.wang" as frame;
+import "Types.wang" as types;
+import "Session.wang" as session;
+import "Bridge.wang" as bridge;
+
+@Version("1")
+
+// Optional macro gate name consumed by tools/sdk-macros.ps1 (main lane owns that script).
+pub let FEATURE_TEAMVOICE: string = "FEATURE_TEAMVOICE";
+
+pub fn FeatureMacroName() -> string { return consts.FEATURE_TEAMVOICE; }
+pub fn UnsupportedMessage() -> string { return bridge.UnsupportedMessage(); }
+pub fn HostOwnedMessage() -> string { return bridge.HostOwnedMessage(); }
+pub fn UnsupportedResult() -> types.BridgeResult { return types.UnsupportedResult(); }
+pub fn StateName(state: int32) -> string { return types.StateName(state); }
+
+pub fn NewSession(roomId: string, localId: string, mode: int32) -> session.Session {
+    return session.NewSession(roomId, localId, mode);
+}
+pub fn Join(s: session.Session, roomId: string, localId: string) -> bool {
+    return s.Join(roomId, localId);
+}
+pub fn EnterRoom(s: session.Session) -> bool { return s.EnterRoom(); }
+pub fn SetMuted(s: session.Session, muted: bool) -> bool { return s.SetMuted(muted); }
+pub fn Leave(s: session.Session) -> bool { return s.Leave(); }
+pub fn Step(s: session.Session, dtTicks: int64) -> frame.FramePacket {
+    return s.Step(dtTicks);
+}
+pub fn SetMode(s: session.Session, mode: int32) -> bool { return s.SetMode(mode); }
+pub fn SetPtt(s: session.Session, pressed: bool) -> bool { return s.SetPtt(pressed); }
+pub fn AnalyzeVox(s: session.Session, peakQ16: int64) -> bool { return s.AnalyzeVox(peakQ16); }
+pub fn IsSpeaking(s: session.Session) -> bool { return s.IsSpeaking(); }
+pub fn SetPrioritySpeaker(s: session.Session, priority: bool) -> bool {
+    return s.SetPrioritySpeaker(priority);
+}
+pub fn SetGain(s: session.Session, gainQ16: int64) { s.SetGain(gainQ16); }
+pub fn SetPlaybackGain(s: session.Session, gainQ16: int64) { s.SetPlaybackGain(gainQ16); }
+pub fn SetJitterTarget(s: session.Session, targetDepth: int32) -> bool {
+    return s.SetJitterTarget(targetDepth);
+}
+pub fn AddMember(s: session.Session, id: string, displayName: string, priority: bool) -> bool {
+    return s.AddMember(id, displayName, priority);
+}
+pub fn RemoveMember(s: session.Session, id: string) -> bool { return s.RemoveMember(id); }
+pub fn FindMember(s: session.Session, id: string) -> types.Member { return s.FindMember(id); }
+pub fn MemberCount(s: session.Session) -> int32 { return s.MemberCount(); }
+pub fn MemberAt(s: session.Session, index: int32) -> types.Member { return s.MemberAt(index); }
+pub fn SetMemberMuted(s: session.Session, id: string, muted: bool) -> bool {
+    return s.SetMemberMuted(id, muted);
+}
+pub fn SetMemberPriority(s: session.Session, id: string, priority: bool) -> bool {
+    return s.SetMemberPriority(id, priority);
+}
+pub fn SetMemberGain(s: session.Session, id: string, gainQ16: int64) -> bool {
+    return s.SetMemberGain(id, gainQ16);
+}
+pub fn MemberGainFor(s: session.Session, senderId: string) -> int64 {
+    return s.MemberGainFor(senderId);
+}
+pub fn BuildOutboundFrame(s: session.Session, pcm: bytes, endOfTalk: bool) -> bytes {
+    return s.BuildOutboundFrame(pcm, endOfTalk);
+}
+pub fn SubmitFrame(s: session.Session, senderId: string, data: bytes) -> int32 {
+    return s.SubmitFrame(senderId, data);
+}
+
+pub fn PackFrame(seq: int64, timestampTicks: int64, codec: int32, flags: int32, pcm: bytes) -> bytes {
+    return frame.PackFrame(seq, timestampTicks, codec, flags, pcm);
+}
+pub fn UnpackFrame(data: bytes) -> frame.FramePacket { return frame.UnpackFrame(data); }
+pub fn ApplyGainQ16(pcm: bytes, gainQ16: int64) -> bytes { return frame.ApplyGainQ16(pcm, gainQ16); }
+pub fn ClampGainQ16(gainQ16: int64) -> int64 { return frame.ClampGainQ16(gainQ16); }
+pub fn HasFlag(flags: int32, weight: int32) -> bool { return frame.HasFlag(flags, weight); }
+pub fn GetPcmSample(pcm: bytes, index: int32) -> int64 { return frame.GetPcmSample(pcm, index); }
+pub fn WithPcmSample(pcm: bytes, index: int32, value: int64) -> bytes {
+    return frame.WithPcmSample(pcm, index, value);
+}
+pub fn SilenceFrame() -> bytes { return frame.SilenceFrame(); }
+pub fn HeaderBytes() -> int32 { return frame.HeaderBytes(); }
+pub fn FrameBytes() -> int32 { return frame.FrameBytes(); }
+pub fn PcmFrameBytes() -> int32 { return frame.PcmFrameBytes(); }
+pub fn CopyBytes(data: bytes) -> bytes { return frame.CopyBytes(data); }
+pub fn CopyPacket(p: frame.FramePacket) -> frame.FramePacket { return frame.CopyPacket(p); }
+pub fn EmptyPacket() -> frame.FramePacket { return frame.EmptyPacket(); }
+
+pub fn NewJitter(capacity: int32, targetDepth: int32) -> types.JitterBuffer {
+    return types.NewJitter(capacity, targetDepth);
+}
+pub fn PushJitter(j: types.JitterBuffer, packet: frame.FramePacket) -> int32 {
+    return j.Push(packet);
+}
+pub fn StepJitter(j: types.JitterBuffer, dtTicks: int64) -> frame.FramePacket {
+    return j.Step(dtTicks);
+}
+pub fn JitterDepth(j: types.JitterBuffer) -> int32 { return j.Depth(); }
+
+pub fn NewBridgeDescriptor(name: string, captureHandle: int64, renderHandle: int64) -> types.AudioBridge {
+    return bridge.NewBridgeDescriptor(name, captureHandle, renderHandle);
+}
+pub fn BindBridge(s: session.Session, b: types.AudioBridge, name: string) -> bool {
+    return bridge.BindBridge(s, b, name);
+}
+pub fn IsBridgeBound(s: session.Session) -> bool { return bridge.IsBridgeBound(s); }
+pub fn Capture(s: session.Session) -> types.BridgeResult { return bridge.Capture(s); }
+pub fn Render(s: session.Session, packet: frame.FramePacket) -> types.BridgeResult {
+    return bridge.Render(s, packet);
+}
+pub fn PrepareRender(s: session.Session, packet: frame.FramePacket) -> frame.FramePacket {
+    return bridge.PrepareRender(s, packet);
+}

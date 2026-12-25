@@ -1,0 +1,198 @@
+// BlackEngine-TeamVoice — fixed-size voice frame envelope and fixed-point gain.
+import "Const.wang" as c;
+
+@Version("1")
+
+pub fn HeaderBytes() -> int32 { return c.HEADER_BYTES; }
+pub fn FrameBytes() -> int32 { return c.FRAME_BYTES; }
+pub fn PcmFrameBytes() -> int32 { return c.PCM_FRAME_BYTES; }
+pub fn SilenceFrame() -> bytes { return Bytes.New(c.PCM_FRAME_BYTES); }
+
+pub class FramePacket {
+    Valid: bool;
+    Seq: int64;
+    TimestampTicks: int64;
+    SenderId: string;
+    Codec: int32;
+    Flags: int32;
+    Pcm: bytes;
+}
+
+pub fn EmptyPacket() -> FramePacket {
+    return new FramePacket {
+        Valid: false, Seq: 0, TimestampTicks: 0, SenderId: "",
+        Codec: 0, Flags: 0, Pcm: Bytes.New(0)
+    };
+}
+
+pub fn CopyPacket(p: FramePacket) -> FramePacket {
+    let copy = Bytes.New(p.Pcm.Len());
+    var i: int32 = 0;
+    while (i < p.Pcm.Len()) {
+        copy[i] = p.Pcm[i];
+        i += 1;
+    }
+    return new FramePacket {
+        Valid: p.Valid, Seq: p.Seq, TimestampTicks: p.TimestampTicks,
+        SenderId: p.SenderId, Codec: p.Codec, Flags: p.Flags, Pcm: copy
+    };
+}
+
+fn U8(v: int64) -> int32 {
+    var x = v % 256;
+    if (x < 0) { x += 256; }
+    return x as int32;
+}
+
+fn U32(v: int64) -> int64 {
+    var x = v % 4294967296;
+    if (x < 0) { x += 4294967296; }
+    return x;
+}
+
+fn GetU16LE(src: bytes, pos: int32) -> int64 {
+    return src[pos] + src[pos + 1] * 256;
+}
+
+fn GetU32LE(src: bytes, pos: int32) -> int64 {
+    return src[pos] + src[pos + 1] * 256 + src[pos + 2] * 65536 + src[pos + 3] * 16777216;
+}
+
+fn ReadI16LE(src: bytes, pos: int32) -> int64 {
+    let u = GetU16LE(src, pos);
+    if (u >= 32768) { return u - 65536; }
+    return u;
+}
+
+pub fn ClampGainQ16(gainQ16: int64) -> int64 {
+    if (gainQ16 < 0) { return 0; }
+    if (gainQ16 > c.GAIN_Q16_MAX) { return c.GAIN_Q16_MAX; }
+    return gainQ16;
+}
+
+// Arithmetic flag test for power-of-two weights; no bitwise operators.
+pub fn HasFlag(flags: int32, weight: int32) -> bool {
+    if (flags < 0 || weight <= 0) { return false; }
+    return (flags / weight) % 2 == 1;
+}
+
+// Fixed-point Q16 PCM16 gain, rounded half away from zero and clamped to int16.
+pub fn ApplyGainQ16(pcm: bytes, gainQ16: int64) -> bytes {
+    if (pcm.Len() != c.PCM_FRAME_BYTES) { return Bytes.New(0); }
+    let g = ClampGainQ16(gainQ16);
+    let out = Bytes.New(c.PCM_FRAME_BYTES);
+    var i: int32 = 0;
+    while (i < c.PCM_FRAME_SAMPLES) {
+        let sample = ReadI16LE(pcm, i * 2);
+        var scaled: int64 = 0;
+        if (sample >= 0) {
+            scaled = (sample * g + 32768) / c.GAIN_Q16_ONE;
+        } else {
+            scaled = -((-sample * g + 32768) / c.GAIN_Q16_ONE);
+        }
+        var u = scaled;
+        if (u > 32767) { u = 32767; }
+        if (u < -32768) { u = -32768; }
+        if (u < 0) { u += 65536; }
+        out[i * 2] = U8(u);
+        out[i * 2 + 1] = U8(u / 256);
+        i += 1;
+    }
+    return out;
+}
+
+pub fn CopyBytes(data: bytes) -> bytes {
+    let out = Bytes.New(data.Len());
+    var i: int32 = 0;
+    while (i < data.Len()) {
+        out[i] = data[i];
+        i += 1;
+    }
+    return out;
+}
+
+pub fn GetPcmSample(pcm: bytes, index: int32) -> int64 {
+    if (pcm.Len() != c.PCM_FRAME_BYTES || index < 0 || index >= c.PCM_FRAME_SAMPLES) { return 0; }
+    return ReadI16LE(pcm, index * 2);
+}
+
+pub fn WithPcmSample(pcm: bytes, index: int32, value: int64) -> bytes {
+    if (pcm.Len() != c.PCM_FRAME_BYTES || index < 0 || index >= c.PCM_FRAME_SAMPLES) {
+        return Bytes.New(0);
+    }
+    let out = Bytes.New(c.PCM_FRAME_BYTES);
+    var i: int32 = 0;
+    while (i < c.PCM_FRAME_BYTES) {
+        out[i] = pcm[i];
+        i += 1;
+    }
+    var u = value;
+    if (u > 32767) { u = 32767; }
+    if (u < -32768) { u = -32768; }
+    if (u < 0) { u += 65536; }
+    out[index * 2] = U8(u);
+    out[index * 2 + 1] = U8(u / 256);
+    return out;
+}
+
+// Fixed 336-byte envelope: magic(2), version(1), codec(1), seq u32le(4),
+// timestamp ticks u32le(4), flags(2), payload bytes u16le(2), PCM16 LE(320).
+pub fn PackFrame(seq: int64, timestampTicks: int64, codec: int32, flags: int32, pcm: bytes) -> bytes {
+    if (pcm.Len() != c.PCM_FRAME_BYTES) { return Bytes.New(0); }
+    if (codec != c.CODEC_PCM16 && codec != c.CODEC_OPUS) { return Bytes.New(0); }
+    var f = flags;
+    if (f < 0) { f = 0; }
+    f = f % (c.FLAG_MASK + 1);
+    let out = Bytes.New(c.FRAME_BYTES);
+    out[0] = c.FRAME_MAGIC_0;
+    out[1] = c.FRAME_MAGIC_1;
+    out[2] = c.FRAME_VERSION;
+    out[3] = codec;
+    let sq = U32(seq);
+    out[4] = U8(sq);
+    out[5] = U8(sq / 256);
+    out[6] = U8(sq / 65536);
+    out[7] = U8(sq / 16777216);
+    let ts = U32(timestampTicks);
+    out[8] = U8(ts);
+    out[9] = U8(ts / 256);
+    out[10] = U8(ts / 65536);
+    out[11] = U8(ts / 16777216);
+    out[12] = U8(f);
+    out[13] = U8(f / 256);
+    out[14] = U8(c.PCM_FRAME_BYTES);
+    out[15] = U8(c.PCM_FRAME_BYTES / 256);
+    var i: int32 = 0;
+    while (i < c.PCM_FRAME_BYTES) {
+        out[c.HEADER_BYTES + i] = pcm[i];
+        i += 1;
+    }
+    return out;
+}
+
+pub fn UnpackFrame(data: bytes) -> FramePacket {
+    let bad = EmptyPacket();
+    if (data.Len() != c.FRAME_BYTES) { return bad; }
+    if (data[0] != c.FRAME_MAGIC_0 || data[1] != c.FRAME_MAGIC_1) { return bad; }
+    if (data[2] != c.FRAME_VERSION) { return bad; }
+    let codec: int32 = data[3] as int32;
+    if (codec != c.CODEC_PCM16 && codec != c.CODEC_OPUS) { return bad; }
+    if (GetU16LE(data, 14) != c.PCM_FRAME_BYTES) { return bad; }
+    let flags: int32 = GetU16LE(data, 12) as int32;
+    if (flags > c.FLAG_MASK) { return bad; }
+    let pcm = Bytes.New(c.PCM_FRAME_BYTES);
+    var i: int32 = 0;
+    while (i < c.PCM_FRAME_BYTES) {
+        pcm[i] = data[c.HEADER_BYTES + i];
+        i += 1;
+    }
+    return new FramePacket {
+        Valid: true,
+        Seq: GetU32LE(data, 4),
+        TimestampTicks: GetU32LE(data, 8),
+        SenderId: "",
+        Codec: codec,
+        Flags: flags,
+        Pcm: pcm
+    };
+}

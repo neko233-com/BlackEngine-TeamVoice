@@ -1,0 +1,448 @@
+// BlackEngine-TeamVoice — deterministic session state machine, membership,
+// PTT/VOX gating, fixed-point gain, loss/reorder accounting and tick Step.
+import "Const.wang" as c;
+import "Frame.wang" as f;
+import "Types.wang" as t;
+
+@Version("1")
+
+fn BoolStr(v: bool) -> string {
+    if (v) { return "1"; }
+    return "0";
+}
+
+pub class Session {
+    State: int32;
+    Mode: int32;
+    RoomId: string;
+    LocalId: string;
+    Tick: int64;
+    DeadlineTick: int64;
+    Muted: bool;
+    PttPressed: bool;
+    VoxOpen: bool;
+    VoxHoldUntil: int64;
+    PrioritySpeaker: bool;
+    GainQ16: int64;
+    PlaybackGainQ16: int64;
+    NextSeq: int64;
+    ExpectedInSeq: int64;
+    LastSeq: int64;
+    LostFrames: int64;
+    ReorderedFrames: int64;
+    DuplicateFrames: int64;
+    DroppedOldest: int64;
+    DroppedLate: int64;
+    InFrames: int64;
+    OutFrames: int64;
+    PlayedFrames: int64;
+    Events: List<string>;
+    Members: List<t.Member>;
+    Jitter: t.JitterBuffer;
+    LastError: string;
+    BridgeName: string;
+    Bridge: t.AudioBridge;
+
+    fn PushEvent(tag: string) {
+        self.Events.Push(ToString(self.Tick) + ":" + tag);
+        while (self.Events.Len() > c.MAX_EVENTS) {
+            self.Events.RemoveAt(0);
+        }
+    }
+
+    pub fn NoteEvent(tag: string) { self.PushEvent(tag); }
+
+    pub fn Join(roomId: string, localId: string) -> bool {
+        if (self.State != c.STATE_IDLE) { self.LastError = "invalid_state_join"; return false; }
+        if (roomId == "" || localId == "") { self.LastError = "empty_identity"; return false; }
+        self.RoomId = roomId;
+        self.LocalId = localId;
+        self.State = c.STATE_JOINING;
+        self.DeadlineTick = self.Tick + c.JOIN_HANDSHAKE_TICKS;
+        self.LastError = "";
+        self.PushEvent("state:joining");
+        return true;
+    }
+
+    pub fn EnterRoom() -> bool {
+        if (self.State != c.STATE_JOINED) { self.LastError = "invalid_state_room"; return false; }
+        self.State = c.STATE_ROOM;
+        self.Muted = false;
+        self.LastError = "";
+        self.PushEvent("state:room");
+        return true;
+    }
+
+    pub fn SetMuted(muted: bool) -> bool {
+        if (self.State != c.STATE_ROOM && self.State != c.STATE_MUTED) {
+            self.LastError = "invalid_state_mute";
+            return false;
+        }
+        self.Muted = muted;
+        if (muted) {
+            self.State = c.STATE_MUTED;
+            self.PttPressed = false;
+            self.VoxOpen = false;
+            self.PushEvent("state:muted");
+        } else {
+            self.State = c.STATE_ROOM;
+            self.PushEvent("state:room");
+        }
+        self.LastError = "";
+        return true;
+    }
+
+    pub fn Leave() -> bool {
+        if (self.State == c.STATE_IDLE || self.State == c.STATE_LEAVING) {
+            self.LastError = "invalid_state_leave";
+            return false;
+        }
+        self.State = c.STATE_LEAVING;
+        self.DeadlineTick = self.Tick + c.LEAVE_TIMEOUT_TICKS;
+        self.Muted = false;
+        self.PttPressed = false;
+        self.VoxOpen = false;
+        var i: int32 = 0;
+        while (i < self.Members.Len()) {
+            let m = self.Members.Get(i);
+            m.Speaking = false;
+            i += 1;
+        }
+        self.LastError = "";
+        self.PushEvent("state:leaving");
+        return true;
+    }
+
+    pub fn SetMode(mode: int32) -> bool {
+        if (mode != c.MODE_PTT && mode != c.MODE_VOX) { self.LastError = "invalid_mode"; return false; }
+        if (self.State != c.STATE_JOINED && self.State != c.STATE_ROOM && self.State != c.STATE_MUTED) {
+            self.LastError = "invalid_state_mode";
+            return false;
+        }
+        self.Mode = mode;
+        self.PttPressed = false;
+        self.VoxOpen = false;
+        self.LastError = "";
+        self.PushEvent("mode:" + ToString(mode));
+        return true;
+    }
+
+    pub fn SetPtt(pressed: bool) -> bool {
+        if (self.Mode != c.MODE_PTT) { self.LastError = "mode_not_ptt"; return false; }
+        if (self.State != c.STATE_ROOM && self.State != c.STATE_MUTED) {
+            self.LastError = "invalid_state_ptt";
+            return false;
+        }
+        var next = pressed;
+        if (self.State == c.STATE_MUTED) { next = false; }
+        if (self.PttPressed != next) {
+            self.PttPressed = next;
+            if (next) { self.PushEvent("ptt:down"); } else { self.PushEvent("ptt:up"); }
+        }
+        self.LastError = "";
+        return true;
+    }
+
+    pub fn AnalyzeVox(peakQ16: int64) -> bool {
+        if (self.Mode != c.MODE_VOX || self.State != c.STATE_ROOM || self.Muted) { return false; }
+        let level = f.ClampGainQ16(peakQ16);
+        if (level >= c.VOX_ENTER_Q16) {
+            if (!self.VoxOpen) { self.PushEvent("vox:open"); }
+            self.VoxOpen = true;
+            self.VoxHoldUntil = self.Tick + c.VOX_HOLD_TICKS;
+            return true;
+        }
+        if (!self.VoxOpen) { return false; }
+        if (level >= c.VOX_EXIT_Q16) {
+            self.VoxHoldUntil = self.Tick + c.VOX_HOLD_TICKS;
+            return true;
+        }
+        if (self.Tick >= self.VoxHoldUntil) {
+            self.VoxOpen = false;
+            self.PushEvent("vox:close");
+            return false;
+        }
+        return true;
+    }
+
+    pub fn IsSpeaking() -> bool {
+        if (self.State != c.STATE_ROOM || self.Muted) { return false; }
+        if (self.Mode == c.MODE_VOX) { return self.VoxOpen; }
+        return self.PttPressed;
+    }
+
+    pub fn SetPrioritySpeaker(priority: bool) -> bool {
+        if (self.State == c.STATE_IDLE || self.State == c.STATE_LEAVING) {
+            self.LastError = "invalid_state_priority";
+            return false;
+        }
+        self.PrioritySpeaker = priority;
+        self.PushEvent("priority:" + BoolStr(priority));
+        return true;
+    }
+
+    pub fn SetGain(gainQ16: int64) { self.GainQ16 = f.ClampGainQ16(gainQ16); }
+    pub fn SetPlaybackGain(gainQ16: int64) {
+        self.PlaybackGainQ16 = f.ClampGainQ16(gainQ16);
+    }
+
+    pub fn SetJitterTarget(targetDepth: int32) -> bool {
+        if (targetDepth < 0 || targetDepth >= self.Jitter.Capacity) {
+            self.LastError = "bad_jitter_target";
+            return false;
+        }
+        self.Jitter.TargetDepth = targetDepth;
+        return true;
+    }
+
+    fn IndexOfMember(id: string) -> int32 {
+        var i: int32 = 0;
+        while (i < self.Members.Len()) {
+            if (self.Members.Get(i).Id == id) { return i; }
+            i += 1;
+        }
+        return -1;
+    }
+
+    pub fn FindMember(id: string) -> t.Member {
+        let idx = self.IndexOfMember(id);
+        if (idx < 0) {
+            return new t.Member {
+                Id: "", DisplayName: "", Muted: false, Speaking: false,
+                PrioritySpeaker: false, GainQ16: 0, LastSeq: -1, LastTick: 0, Active: false
+            };
+        }
+        return t.CopyMember(self.Members.Get(idx));
+    }
+
+    pub fn MemberCount() -> int32 { return self.Members.Len(); }
+
+    pub fn MemberAt(index: int32) -> t.Member {
+        if (index < 0 || index >= self.Members.Len()) { return self.FindMember(""); }
+        return t.CopyMember(self.Members.Get(index));
+    }
+
+    pub fn AddMember(id: string, displayName: string, priority: bool) -> bool {
+        if (self.State != c.STATE_JOINED && self.State != c.STATE_ROOM && self.State != c.STATE_MUTED) {
+            self.LastError = "invalid_state_member";
+            return false;
+        }
+        if (id == "" || self.Members.Len() >= c.MAX_MEMBERS || self.IndexOfMember(id) >= 0) {
+            self.LastError = "bad_member";
+            return false;
+        }
+        self.Members.Push(new t.Member {
+            Id: id, DisplayName: displayName, Muted: false, Speaking: false,
+            PrioritySpeaker: priority, GainQ16: c.GAIN_Q16_ONE,
+            LastSeq: -1, LastTick: 0, Active: true
+        });
+        self.PushEvent("member:add:" + id);
+        self.LastError = "";
+        return true;
+    }
+
+    pub fn RemoveMember(id: string) -> bool {
+        let idx = self.IndexOfMember(id);
+        if (idx < 0) { self.LastError = "unknown_member"; return false; }
+        self.Members.RemoveAt(idx);
+        self.PushEvent("member:remove:" + id);
+        self.LastError = "";
+        return true;
+    }
+
+    pub fn SetMemberMuted(id: string, muted: bool) -> bool {
+        let idx = self.IndexOfMember(id);
+        if (idx < 0) { self.LastError = "unknown_member"; return false; }
+        let m = self.Members.Get(idx);
+        m.Muted = muted;
+        if (muted) { m.Speaking = false; }
+        self.PushEvent("member:mute:" + id + ":" + BoolStr(muted));
+        return true;
+    }
+
+    pub fn SetMemberPriority(id: string, priority: bool) -> bool {
+        let idx = self.IndexOfMember(id);
+        if (idx < 0) { self.LastError = "unknown_member"; return false; }
+        self.Members.Get(idx).PrioritySpeaker = priority;
+        self.PushEvent("member:priority:" + id + ":" + BoolStr(priority));
+        return true;
+    }
+
+    pub fn SetMemberGain(id: string, gainQ16: int64) -> bool {
+        let idx = self.IndexOfMember(id);
+        if (idx < 0) { self.LastError = "unknown_member"; return false; }
+        self.Members.Get(idx).GainQ16 = f.ClampGainQ16(gainQ16);
+        return true;
+    }
+
+    pub fn MemberGainFor(senderId: string) -> int64 {
+        let m = self.FindMember(senderId);
+        if (m.Id != "") { return m.GainQ16; }
+        return self.PlaybackGainQ16;
+    }
+
+    pub fn BuildOutboundFrame(pcm: bytes, endOfTalk: bool) -> bytes {
+        if (self.State != c.STATE_ROOM || !self.IsSpeaking() || pcm.Len() != c.PCM_FRAME_BYTES) {
+            return Bytes.New(0);
+        }
+        var flags: int32 = 0;
+        if (self.PrioritySpeaker) { flags += c.FLAG_PRIORITY; }
+        if (self.Mode == c.MODE_PTT) { flags += c.FLAG_PTT; } else { flags += c.FLAG_VOX; }
+        if (endOfTalk) { flags += c.FLAG_END_OF_TALK; }
+        let gained = f.ApplyGainQ16(pcm, self.GainQ16);
+        let frame = f.PackFrame(self.NextSeq, self.Tick, c.CODEC_PCM16, flags, gained);
+        if (frame.Len() != c.FRAME_BYTES) { return Bytes.New(0); }
+        self.NextSeq += 1;
+        self.OutFrames += 1;
+        return frame;
+    }
+
+    fn FadeMember(id: string, seq: int64, tick: int64, eot: bool) {
+        let idx = self.IndexOfMember(id);
+        if (idx < 0) { return; }
+        let m = self.Members.Get(idx);
+        m.LastSeq = seq;
+        m.LastTick = tick;
+        m.Speaking = !eot && !m.Muted;
+    }
+
+    pub fn SubmitFrame(senderId: string, data: bytes) -> int32 {
+        if (self.State != c.STATE_JOINED && self.State != c.STATE_ROOM && self.State != c.STATE_MUTED) {
+            return 1;
+        }
+        if (senderId == "") { self.LastError = "empty_sender"; return 1; }
+        let packet = f.UnpackFrame(data);
+        if (!packet.Valid) { self.LastError = "bad_frame"; return 1; }
+        packet.SenderId = senderId;
+        if (self.ExpectedInSeq < 0) {
+            self.ExpectedInSeq = packet.Seq + 1;
+        } else if (packet.Seq < self.ExpectedInSeq) {
+            self.ReorderedFrames += 1;
+        } else {
+            let gap = packet.Seq - self.ExpectedInSeq;
+            if (gap > c.MAX_SEQUENCE_GAP) {
+                self.LostFrames += c.MAX_SEQUENCE_GAP;
+                self.PushEvent("loss:resync");
+            } else {
+                self.LostFrames += gap;
+            }
+            self.ExpectedInSeq = packet.Seq + 1;
+        }
+        if (self.LastSeq < 0 || packet.Seq > self.LastSeq) { self.LastSeq = packet.Seq; }
+        self.InFrames += 1;
+        let status = self.Jitter.Push(packet);
+        if (status == c.JITTER_DROP_OLDEST) { self.DroppedOldest += 1; }
+        if (status == c.JITTER_LATE) { self.DroppedLate += 1; }
+        if (status == c.JITTER_DUPLICATE) { self.DuplicateFrames += 1; }
+        if (status == c.JITTER_OK || status == c.JITTER_DROP_OLDEST) {
+            let eot = f.HasFlag(packet.Flags, c.FLAG_END_OF_TALK);
+            self.FadeMember(senderId, packet.Seq, packet.TimestampTicks, eot);
+        }
+        self.LastError = "";
+        return status;
+    }
+
+    // Single deterministic time source. No wall clock or randomness.
+    pub fn Step(dtTicks: int64) -> f.FramePacket {
+        let none = f.EmptyPacket();
+        if (dtTicks <= 0) { return none; }
+        self.Tick += dtTicks;
+
+        if (self.State == c.STATE_JOINING && self.Tick >= self.DeadlineTick) {
+            self.State = c.STATE_JOINED;
+            self.PushEvent("state:joined");
+        }
+        if (self.State == c.STATE_LEAVING && self.Tick >= self.DeadlineTick) {
+            self.State = c.STATE_IDLE;
+            self.RoomId = "";
+            self.Members.Clear();
+            self.ExpectedInSeq = -1;
+            self.LastSeq = -1;
+            self.Jitter.Reset();
+            self.PushEvent("state:idle");
+            return none;
+        }
+        if (self.Mode == c.MODE_VOX && self.VoxOpen && self.Tick >= self.VoxHoldUntil) {
+            self.VoxOpen = false;
+            self.PushEvent("vox:close");
+        }
+        let out = self.Jitter.Step(dtTicks);
+        if (out.Valid) { self.PlayedFrames += 1; }
+        return out;
+    }
+
+    pub fn IsBridgeBound() -> bool { return self.Bridge.Ready; }
+
+    pub fn BindBridge(bridge: t.AudioBridge, name: string) -> bool {
+        if (name == "" || !bridge.Ready) {
+            self.LastError = "bridge_not_ready";
+            return false;
+        }
+        self.Bridge = new t.AudioBridge {
+            Ready: true, Name: name,
+            CaptureHandle: bridge.CaptureHandle,
+            RenderHandle: bridge.RenderHandle,
+            SampleRateHz: bridge.SampleRateHz
+        };
+        self.BridgeName = name;
+        self.LastError = "";
+        self.PushEvent("bridge:bind:" + name);
+        return true;
+    }
+
+    pub fn Capture() -> t.BridgeResult {
+        if (!self.Bridge.Ready) { return t.UnsupportedResult(); }
+        return new t.BridgeResult {
+            Supported: true, Code: c.BRIDGE_HOST_OWNED,
+            Message: c.BRIDGE_HOST_OWNED_MESSAGE,
+            CapturedFrames: 0, RenderedFrames: 0
+        };
+    }
+
+    // Applies per-member fixed-point playback gain. Host writes returned PCM
+    // to its own render handle; the core never accesses an audio device.
+    pub fn PrepareRender(packet: f.FramePacket) -> f.FramePacket {
+        if (!packet.Valid) { return f.EmptyPacket(); }
+        let gained = f.CopyPacket(packet);
+        gained.Pcm = f.ApplyGainQ16(packet.Pcm, self.MemberGainFor(packet.SenderId));
+        return gained;
+    }
+
+    pub fn Render(packet: f.FramePacket) -> t.BridgeResult {
+        if (!self.Bridge.Ready) { return t.UnsupportedResult(); }
+        let out = self.PrepareRender(packet);
+        if (!out.Valid) {
+            return new t.BridgeResult {
+                Supported: false, Code: c.BRIDGE_INVALID_FRAME, Message: "invalid_frame",
+                CapturedFrames: 0, RenderedFrames: 0
+            };
+        }
+        return new t.BridgeResult {
+            Supported: true, Code: c.BRIDGE_HOST_OWNED,
+            Message: c.BRIDGE_HOST_OWNED_MESSAGE,
+            CapturedFrames: 0, RenderedFrames: 0
+        };
+    }
+}
+
+pub fn NewSession(roomId: string, localId: string, mode: int32) -> Session {
+    var talkMode = mode;
+    if (talkMode != c.MODE_VOX) { talkMode = c.MODE_PTT; }
+    return new Session {
+        State: c.STATE_IDLE, Mode: talkMode, RoomId: roomId, LocalId: localId,
+        Tick: 0, DeadlineTick: 0, Muted: false, PttPressed: false,
+        VoxOpen: false, VoxHoldUntil: 0, PrioritySpeaker: false,
+        GainQ16: c.GAIN_Q16_ONE, PlaybackGainQ16: c.GAIN_Q16_ONE,
+        NextSeq: 0, ExpectedInSeq: -1, LastSeq: -1,
+        LostFrames: 0, ReorderedFrames: 0, DuplicateFrames: 0,
+        DroppedOldest: 0, DroppedLate: 0,
+        InFrames: 0, OutFrames: 0, PlayedFrames: 0,
+        Events: List.New(), Members: List.New(),
+        Jitter: t.NewJitter(c.DEFAULT_JITTER_CAPACITY, c.DEFAULT_JITTER_TARGET),
+        LastError: "", BridgeName: "",
+        Bridge: new t.AudioBridge {
+            Ready: false, Name: "", CaptureHandle: 0,
+            RenderHandle: 0, SampleRateHz: c.SAMPLE_RATE_HZ
+        }
+    };
+}
