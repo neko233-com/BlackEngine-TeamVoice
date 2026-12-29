@@ -2,7 +2,7 @@ import "../src/Lib.wang" as tv;
 import "../src/Session.wang" as session;
 
 fn roomSession(mode: int32) -> session.Session {
-    let s = tv.NewSession("room-7", "p1", mode);
+    const s = tv.NewSession("room-7", "p1", mode);
     Assert(tv.Join(s, "room-7", "p1"));
     tv.Step(s, 50);
     AssertEq(s.State, 2);
@@ -13,7 +13,7 @@ fn roomSession(mode: int32) -> session.Session {
 
 @Test
 fn session_state_machine_deterministic_transitions(){
-    let s = tv.NewSession("room-7", "p1", 0);
+    const s = tv.NewSession("room-7", "p1", 0);
     AssertEq(s.State, 0);
     AssertEq(tv.StateName(s.State), "idle");
     Assert(!tv.EnterRoom(s));
@@ -44,7 +44,7 @@ fn session_state_machine_deterministic_transitions(){
 
 @Test
 fn membership_stable_ids_and_per_member_gain(){
-    let s = roomSession(0);
+    const s = roomSession(0);
     Assert(tv.AddMember(s, "u2", "Alice", true));
     Assert(tv.AddMember(s, "u3", "Bob", false));
     Assert(!tv.AddMember(s, "u2", "Dup", false));
@@ -68,17 +68,17 @@ fn membership_stable_ids_and_per_member_gain(){
 
 @Test
 fn ptt_voice_gating_priority_and_outbound_gain(){
-    let s = roomSession(0);
-    let pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 8000);
+    const s = roomSession(0);
+    const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 8000);
     Assert(!tv.IsSpeaking(s));
     AssertEq(tv.BuildOutboundFrame(s, pcm, false).Len(), 0);
     Assert(tv.SetPrioritySpeaker(s, true));
     tv.SetGain(s, 32768);
     Assert(tv.SetPtt(s, true));
     Assert(tv.IsSpeaking(s));
-    let frame = tv.BuildOutboundFrame(s, pcm, true);
+    const frame = tv.BuildOutboundFrame(s, pcm, true);
     AssertEq(frame.Len(), 336);
-    let p = tv.UnpackFrame(frame);
+    const p = tv.UnpackFrame(frame);
     Assert(p.Valid);
     AssertEq(p.Seq, 0);
     AssertEq(p.TimestampTicks, 50);
@@ -97,7 +97,7 @@ fn ptt_voice_gating_priority_and_outbound_gain(){
 
 @Test
 fn vox_enter_hold_and_close_on_ticks(){
-    let s = roomSession(1);
+    const s = roomSession(1);
     Assert(!tv.AnalyzeVox(s, 1000));
     Assert(tv.AnalyzeVox(s, 5000));
     Assert(tv.IsSpeaking(s));
@@ -116,14 +116,14 @@ fn vox_enter_hold_and_close_on_ticks(){
 
 @Test
 fn loss_reorder_duplicate_detection_and_playout(){
-    let s = roomSession(0);
+    const s = roomSession(0);
     Assert(tv.AddMember(s, "u2", "Alice", false));
-    let pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 555);
-    let f0 = tv.PackFrame(0, 0, 2, 2, pcm);
-    let f1 = tv.PackFrame(1, 10, 2, 2, pcm);
-    let f4 = tv.PackFrame(4, 40, 2, 2, pcm);
-    let f2 = tv.PackFrame(2, 20, 2, 2, pcm);
-    let f3 = tv.PackFrame(3, 30, 2, 2, pcm);
+    const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 555);
+    const f0 = tv.PackFrame(0, 0, 2, 2, pcm);
+    const f1 = tv.PackFrame(1, 10, 2, 2, pcm);
+    const f4 = tv.PackFrame(4, 40, 2, 2, pcm);
+    const f2 = tv.PackFrame(2, 20, 2, 2, pcm);
+    const f3 = tv.PackFrame(3, 30, 2, 2, pcm);
     AssertEq(tv.SubmitFrame(s, "u2", f0), 0);
     AssertEq(tv.SubmitFrame(s, "u2", f4), 0);
     AssertEq(s.LostFrames, 3);
@@ -135,10 +135,10 @@ fn loss_reorder_duplicate_detection_and_playout(){
     AssertEq(tv.SubmitFrame(s, "u2", Bytes.New(4)), 1);
     AssertEq(s.InFrames, 5);
     AssertEq(s.LastSeq, 4);
-    let m = tv.FindMember(s, "u2");
+    const m = tv.FindMember(s, "u2");
     Assert(m.Speaking);
     AssertEq(m.LastSeq, 3);
-    let out0 = tv.Step(s, 10);
+    const out0 = tv.Step(s, 10);
     Assert(out0.Valid);
     AssertEq(out0.Seq, 0);
     AssertEq(out0.SenderId, "u2");

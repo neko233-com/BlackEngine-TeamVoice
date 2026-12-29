@@ -100,8 +100,8 @@ pub class JitterBuffer {
             return c.JITTER_LATE;
         }
         if (self.Count > 0) {
-            let oldest = self.Slots.Get(self.Head);
-            let newest = self.Slots.Get((self.Head + self.Count - 1) % self.Capacity);
+            const oldest = self.Slots.Get(self.Head);
+            const newest = self.Slots.Get((self.Head + self.Count - 1) % self.Capacity);
             if (packet.Seq < oldest.Seq || packet.Seq < self.NextEmitSeq) {
                 self.DroppedLate += 1;
                 return c.JITTER_LATE;
@@ -109,7 +109,7 @@ pub class JitterBuffer {
             if (packet.Seq <= newest.Seq) {
                 var k: int32 = 0;
                 while (k < self.Count) {
-                    let slot = self.Slots.Get((self.Head + k) % self.Capacity);
+                    const slot = self.Slots.Get((self.Head + k) % self.Capacity);
                     if (slot.Seq == packet.Seq) {
                         self.DuplicateFrames += 1;
                         return c.JITTER_DUPLICATE;
@@ -129,14 +129,14 @@ pub class JitterBuffer {
         var pos: int32 = self.Count;
         var k: int32 = 0;
         while (k < self.Count) {
-            let slot = self.Slots.Get((self.Head + k) % self.Capacity);
+            const slot = self.Slots.Get((self.Head + k) % self.Capacity);
             if (pos == self.Count && slot.Seq > packet.Seq) { pos = k; }
             k += 1;
         }
         var i: int32 = self.Count;
         while (i > pos) {
-            let src = (self.Head + i - 1) % self.Capacity;
-            let dst = (self.Head + i) % self.Capacity;
+            const src = (self.Head + i - 1) % self.Capacity;
+            const dst = (self.Head + i) % self.Capacity;
             self.Slots.Set(dst, f.CopyPacket(self.Slots.Get(src)));
             i -= 1;
         }
@@ -147,7 +147,7 @@ pub class JitterBuffer {
 
     // Deterministic playout clock: no wall clock, at most one frame per Step.
     pub fn Step(dtTicks: int64) -> f.FramePacket {
-        let none = f.EmptyPacket();
+        const none = f.EmptyPacket();
         if (dtTicks <= 0) { return none; }
         self.AccumTicks += dtTicks;
         if (self.AccumTicks < c.FRAME_DURATION_TICKS) { return none; }
@@ -165,8 +165,8 @@ pub class JitterBuffer {
             self.AccumTicks = 0;
             return none;
         }
-        let head = self.Head;
-        let out = self.Slots.Get(head);
+        const head = self.Head;
+        const out = self.Slots.Get(head);
         self.Slots.Set(head, f.EmptyPacket());
         self.Head = (self.Head + 1) % self.Capacity;
         self.Count -= 1;
@@ -183,7 +183,7 @@ pub fn NewJitter(capacity: int32, targetDepth: int32) -> JitterBuffer {
     var target = targetDepth;
     if (target < 0) { target = 0; }
     if (target >= cap) { target = cap - 1; }
-    let slots: List<f.FramePacket> = List.New();
+    const slots: List<f.FramePacket> = List.New();
     var i: int32 = 0;
     while (i < cap) {
         slots.Push(f.EmptyPacket());

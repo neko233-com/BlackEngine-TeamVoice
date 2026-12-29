@@ -26,7 +26,7 @@ pub fn EmptyPacket() -> FramePacket {
 }
 
 pub fn CopyPacket(p: FramePacket) -> FramePacket {
-    let copy = Bytes.New(p.Pcm.Len());
+    const copy = Bytes.New(p.Pcm.Len());
     var i: int32 = 0;
     while (i < p.Pcm.Len()) {
         copy[i] = p.Pcm[i];
@@ -59,7 +59,7 @@ fn GetU32LE(src: bytes, pos: int32) -> int64 {
 }
 
 fn ReadI16LE(src: bytes, pos: int32) -> int64 {
-    let u = GetU16LE(src, pos);
+    const u = GetU16LE(src, pos);
     if (u >= 32768) { return u - 65536; }
     return u;
 }
@@ -79,11 +79,11 @@ pub fn HasFlag(flags: int32, weight: int32) -> bool {
 // Fixed-point Q16 PCM16 gain, rounded half away from zero and clamped to int16.
 pub fn ApplyGainQ16(pcm: bytes, gainQ16: int64) -> bytes {
     if (pcm.Len() != c.PCM_FRAME_BYTES) { return Bytes.New(0); }
-    let g = ClampGainQ16(gainQ16);
-    let out = Bytes.New(c.PCM_FRAME_BYTES);
+    const g = ClampGainQ16(gainQ16);
+    const out = Bytes.New(c.PCM_FRAME_BYTES);
     var i: int32 = 0;
     while (i < c.PCM_FRAME_SAMPLES) {
-        let sample = ReadI16LE(pcm, i * 2);
+        const sample = ReadI16LE(pcm, i * 2);
         var scaled: int64 = 0;
         if (sample >= 0) {
             scaled = (sample * g + 32768) / c.GAIN_Q16_ONE;
@@ -102,7 +102,7 @@ pub fn ApplyGainQ16(pcm: bytes, gainQ16: int64) -> bytes {
 }
 
 pub fn CopyBytes(data: bytes) -> bytes {
-    let out = Bytes.New(data.Len());
+    const out = Bytes.New(data.Len());
     var i: int32 = 0;
     while (i < data.Len()) {
         out[i] = data[i];
@@ -120,7 +120,7 @@ pub fn WithPcmSample(pcm: bytes, index: int32, value: int64) -> bytes {
     if (pcm.Len() != c.PCM_FRAME_BYTES || index < 0 || index >= c.PCM_FRAME_SAMPLES) {
         return Bytes.New(0);
     }
-    let out = Bytes.New(c.PCM_FRAME_BYTES);
+    const out = Bytes.New(c.PCM_FRAME_BYTES);
     var i: int32 = 0;
     while (i < c.PCM_FRAME_BYTES) {
         out[i] = pcm[i];
@@ -143,17 +143,17 @@ pub fn PackFrame(seq: int64, timestampTicks: int64, codec: int32, flags: int32, 
     var f = flags;
     if (f < 0) { f = 0; }
     f = f % (c.FLAG_MASK + 1);
-    let out = Bytes.New(c.FRAME_BYTES);
+    const out = Bytes.New(c.FRAME_BYTES);
     out[0] = c.FRAME_MAGIC_0;
     out[1] = c.FRAME_MAGIC_1;
     out[2] = c.FRAME_VERSION;
     out[3] = codec;
-    let sq = U32(seq);
+    const sq = U32(seq);
     out[4] = U8(sq);
     out[5] = U8(sq / 256);
     out[6] = U8(sq / 65536);
     out[7] = U8(sq / 16777216);
-    let ts = U32(timestampTicks);
+    const ts = U32(timestampTicks);
     out[8] = U8(ts);
     out[9] = U8(ts / 256);
     out[10] = U8(ts / 65536);
@@ -171,16 +171,16 @@ pub fn PackFrame(seq: int64, timestampTicks: int64, codec: int32, flags: int32, 
 }
 
 pub fn UnpackFrame(data: bytes) -> FramePacket {
-    let bad = EmptyPacket();
+    const bad = EmptyPacket();
     if (data.Len() != c.FRAME_BYTES) { return bad; }
     if (data[0] != c.FRAME_MAGIC_0 || data[1] != c.FRAME_MAGIC_1) { return bad; }
     if (data[2] != c.FRAME_VERSION) { return bad; }
-    let codec: int32 = data[3] as int32;
+    const codec: int32 = data[3] as int32;
     if (codec != c.CODEC_PCM16 && codec != c.CODEC_OPUS) { return bad; }
     if (GetU16LE(data, 14) != c.PCM_FRAME_BYTES) { return bad; }
-    let flags: int32 = GetU16LE(data, 12) as int32;
+    const flags: int32 = GetU16LE(data, 12) as int32;
     if (flags > c.FLAG_MASK) { return bad; }
-    let pcm = Bytes.New(c.PCM_FRAME_BYTES);
+    const pcm = Bytes.New(c.PCM_FRAME_BYTES);
     var i: int32 = 0;
     while (i < c.PCM_FRAME_BYTES) {
         pcm[i] = data[c.HEADER_BYTES + i];

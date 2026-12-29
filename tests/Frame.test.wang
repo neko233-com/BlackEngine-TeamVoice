@@ -1,7 +1,7 @@
 import "../src/Lib.wang" as tv;
 
 fn samplePcm() -> bytes {
-    let pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 1000);
+    const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 1000);
     Assert(pcm.Len() == tv.PcmFrameBytes());
     return pcm;
 }
@@ -10,13 +10,13 @@ fn samplePcm() -> bytes {
 fn envelope_roundtrip_and_header_fields(){
     var pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 1234);
     pcm = tv.WithPcmSample(pcm, 159, -4321);
-    let flags = 1 + 2 + 8;
-    let frame = tv.PackFrame(17, 250, 2, flags, pcm);
+    const flags = 1 + 2 + 8;
+    const frame = tv.PackFrame(17, 250, 2, flags, pcm);
     AssertEq(frame.Len(), tv.FrameBytes());
     AssertEq(frame.Len(), 336);
     AssertEq(tv.HeaderBytes(), 16);
     AssertEq(tv.PcmFrameBytes(), 320);
-    let p = tv.UnpackFrame(frame);
+    const p = tv.UnpackFrame(frame);
     Assert(p.Valid);
     AssertEq(p.Seq, 17);
     AssertEq(p.TimestampTicks, 250);
@@ -33,22 +33,22 @@ fn envelope_roundtrip_and_header_fields(){
 
 @Test
 fn envelope_rejects_corrupt_inputs(){
-    let pcm = tv.SilenceFrame();
+    const pcm = tv.SilenceFrame();
     AssertEq(tv.PackFrame(0, 0, 2, 0, Bytes.New(10)).Len(), 0);
     AssertEq(tv.PackFrame(0, 0, 99, 0, pcm).Len(), 0);
     Assert(!tv.UnpackFrame(Bytes.New(10)).Valid);
-    let good = tv.PackFrame(1, 2, 2, 0, pcm);
+    const good = tv.PackFrame(1, 2, 2, 0, pcm);
     var bad = tv.CopyBytes(good);
     AssertEq(bad.Len(), 336);
     bad[0] = 0;
     Assert(!tv.UnpackFrame(bad).Valid);
-    let versionBad = tv.CopyBytes(good);
+    const versionBad = tv.CopyBytes(good);
     versionBad[2] = 9;
     Assert(!tv.UnpackFrame(versionBad).Valid);
-    let codecBad = tv.CopyBytes(good);
+    const codecBad = tv.CopyBytes(good);
     codecBad[3] = 7;
     Assert(!tv.UnpackFrame(codecBad).Valid);
-    let lenBad = tv.CopyBytes(good);
+    const lenBad = tv.CopyBytes(good);
     lenBad[14] = 1;
     Assert(!tv.UnpackFrame(lenBad).Valid);
     AssertEq(tv.WithPcmSample(pcm, 160, 1).Len(), 0);
@@ -57,17 +57,17 @@ fn envelope_rejects_corrupt_inputs(){
 
 @Test
 fn fixed_point_gain_is_deterministic_and_clamped(){
-    let pcm = tv.WithPcmSample(tv.WithPcmSample(tv.SilenceFrame(), 0, 10000), 1, -10000);
-    let half = tv.ApplyGainQ16(pcm, 32768);
+    const pcm = tv.WithPcmSample(tv.WithPcmSample(tv.SilenceFrame(), 0, 10000), 1, -10000);
+    const half = tv.ApplyGainQ16(pcm, 32768);
     AssertEq(tv.GetPcmSample(half, 0), 5000);
     AssertEq(tv.GetPcmSample(half, 1), -5000);
-    let double = tv.ApplyGainQ16(pcm, 131072);
+    const double = tv.ApplyGainQ16(pcm, 131072);
     AssertEq(tv.GetPcmSample(double, 0), 20000);
     AssertEq(tv.GetPcmSample(double, 1), -20000);
-    let clipped = tv.ApplyGainQ16(pcm, tv.ClampGainQ16(99999999));
+    const clipped = tv.ApplyGainQ16(pcm, tv.ClampGainQ16(99999999));
     AssertEq(tv.GetPcmSample(clipped, 0), 32767);
     AssertEq(tv.GetPcmSample(clipped, 1), -32768);
-    let muted = tv.ApplyGainQ16(pcm, 0);
+    const muted = tv.ApplyGainQ16(pcm, 0);
     AssertEq(tv.GetPcmSample(muted, 0), 0);
     AssertEq(tv.ApplyGainQ16(Bytes.New(4), 65536).Len(), 0);
     AssertEq(tv.ClampGainQ16(-5), 0);

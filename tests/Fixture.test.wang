@@ -8,7 +8,7 @@ fn digestPacket(p: frame.FramePacket, acc: int64) -> int64 {
 }
 
 fn replay(seed: int64) -> int64 {
-    let s = tv.NewSession("match", "p1", 0);
+    const s = tv.NewSession("match", "p1", 0);
     Assert(tv.Join(s, "match", "p1"));
     tv.Step(s, 50);
     Assert(tv.EnterRoom(s));
@@ -19,11 +19,11 @@ fn replay(seed: int64) -> int64 {
     var acc: int64 = 17;
     var i: int64 = 0;
     while (i < 24) {
-        let pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, seed + i * 100);
-        let out = tv.BuildOutboundFrame(s, pcm, false);
+        const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, seed + i * 100);
+        const out = tv.BuildOutboundFrame(s, pcm, false);
         AssertEq(out.Len(), 336);
         AssertEq(tv.SubmitFrame(s, "u2", out), 0);
-        let played = tv.Step(s, 10);
+        const played = tv.Step(s, 10);
         acc = digestPacket(played, acc);
         i += 1;
     }
@@ -33,8 +33,8 @@ fn replay(seed: int64) -> int64 {
 
 @Test
 fn identical_inputs_produce_identical_replay_digest(){
-    let a = replay(1000);
-    let b = replay(1000);
+    const a = replay(1000);
+    const b = replay(1000);
     AssertEq(a, b);
     Assert(a != replay(2000));
 }

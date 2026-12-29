@@ -10,7 +10,7 @@ fn digest(p: frame.FramePacket, acc: int64) -> int64 {
 }
 
 fn main() {
-    let s = tv.NewSession("harness", "p1", 0);
+    const s = tv.NewSession("harness", "p1", 0);
     var ok: bool = true;
     ok = ok && tv.FeatureMacroName() == "FEATURE_TEAMVOICE";
     ok = ok && !tv.IsBridgeBound(s);
@@ -25,8 +25,8 @@ fn main() {
     var acc: int64 = 17;
     var i: int64 = 0;
     while (i < 24) {
-        let pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 1000 + i * 100);
-        let wire = tv.BuildOutboundFrame(s, pcm, false);
+        const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 1000 + i * 100);
+        const wire = tv.BuildOutboundFrame(s, pcm, false);
         ok = ok && wire.Len() == 336;
         ok = ok && tv.SubmitFrame(s, "u2", wire) == 0;
         acc = digest(tv.Step(s, 10), acc);

@@ -2,14 +2,14 @@ import "../src/Lib.wang" as tv;
 import "../src/Frame.wang" as frame;
 
 fn packet(seq: int64) -> frame.FramePacket {
-    let pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, seq);
-    let wire = tv.PackFrame(seq, seq * 10, 2, 0, pcm);
+    const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, seq);
+    const wire = tv.PackFrame(seq, seq * 10, 2, 0, pcm);
     return tv.UnpackFrame(wire);
 }
 
 @Test
 fn bounded_ring_drop_oldest_policy(){
-    let j = tv.NewJitter(3, 1);
+    const j = tv.NewJitter(3, 1);
     AssertEq(tv.JitterDepth(j), 0);
     AssertEq(tv.PushJitter(j, packet(0)), 0);
     AssertEq(tv.PushJitter(j, packet(1)), 0);
@@ -18,12 +18,12 @@ fn bounded_ring_drop_oldest_policy(){
     AssertEq(tv.PushJitter(j, packet(3)), 3);
     AssertEq(tv.JitterDepth(j), 3);
     AssertEq(j.DroppedOldest, 1);
-    let first = tv.StepJitter(j, 10);
+    const first = tv.StepJitter(j, 10);
     Assert(first.Valid);
     AssertEq(first.Seq, 1);
-    let second = tv.StepJitter(j, 10);
+    const second = tv.StepJitter(j, 10);
     AssertEq(second.Seq, 2);
-    let third = tv.StepJitter(j, 10);
+    const third = tv.StepJitter(j, 10);
     AssertEq(third.Seq, 3);
     Assert(!tv.StepJitter(j, 10).Valid);
     AssertEq(j.Underruns, 1);
@@ -32,7 +32,7 @@ fn bounded_ring_drop_oldest_policy(){
 
 @Test
 fn ordered_insertion_duplicate_late_and_reset(){
-    let j = tv.NewJitter(4, 2);
+    const j = tv.NewJitter(4, 2);
     AssertEq(tv.PushJitter(j, packet(3)), 0);
     AssertEq(tv.PushJitter(j, packet(5)), 0);
     AssertEq(tv.PushJitter(j, packet(4)), 0);
@@ -53,14 +53,14 @@ fn ordered_insertion_duplicate_late_and_reset(){
 
 @Test
 fn step_is_deterministic_on_tick_sequence(){
-    let a = tv.NewJitter(6, 2);
-    let b = tv.NewJitter(6, 2);
+    const a = tv.NewJitter(6, 2);
+    const b = tv.NewJitter(6, 2);
     var seq: int64 = 0;
     while (seq < 12) {
         AssertEq(tv.PushJitter(a, packet(seq)), 0);
         AssertEq(tv.PushJitter(b, packet(seq)), 0);
-        let outA = tv.StepJitter(a, 10);
-        let outB = tv.StepJitter(b, 10);
+        const outA = tv.StepJitter(a, 10);
+        const outB = tv.StepJitter(b, 10);
         AssertEq(outA.Seq, outB.Seq);
         AssertEq(outA.Valid, outB.Valid);
         AssertEq(outA.TimestampTicks, outB.TimestampTicks);

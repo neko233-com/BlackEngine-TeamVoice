@@ -3,7 +3,7 @@ import "../src/Types.wang" as types;
 import "../src/Session.wang" as session;
 
 fn activeSession() -> session.Session {
-    let s = tv.NewSession("room-9", "p1", 0);
+    const s = tv.NewSession("room-9", "p1", 0);
     Assert(tv.Join(s, "room-9", "p1"));
     tv.Step(s, 50);
     Assert(tv.EnterRoom(s));
@@ -12,19 +12,19 @@ fn activeSession() -> session.Session {
 
 @Test
 fn unbound_bridge_reports_explicit_unsupported(){
-    let s = activeSession();
+    const s = activeSession();
     AssertEq(tv.FeatureMacroName(), "FEATURE_TEAMVOICE");
     AssertEq(tv.FEATURE_TEAMVOICE, "FEATURE_TEAMVOICE");
     Assert(!tv.IsBridgeBound(s));
-    let cap = tv.Capture(s);
+    const cap = tv.Capture(s);
     Assert(!cap.Supported);
     AssertEq(cap.Code, 0);
     AssertEq(cap.Message, "unsupported: platform audio bridge not bound");
     AssertEq(tv.UnsupportedMessage(), cap.Message);
     AssertEq(tv.UnsupportedResult().Message, cap.Message);
-    let pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 2000);
-    let frame = tv.PackFrame(0, 50, 2, 2, pcm);
-    let out = tv.Render(s, tv.UnpackFrame(frame));
+    const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 2000);
+    const frame = tv.PackFrame(0, 50, 2, 2, pcm);
+    const out = tv.Render(s, tv.UnpackFrame(frame));
     Assert(!out.Supported);
     AssertEq(out.Message, "unsupported: platform audio bridge not bound");
     AssertEq(out.CapturedFrames, 0);
@@ -33,38 +33,38 @@ fn unbound_bridge_reports_explicit_unsupported(){
 
 @Test
 fn injected_descriptor_activates_host_owned_contract(){
-    let s = activeSession();
-    let bad = new types.AudioBridge {
+    const s = activeSession();
+    const bad = new types.AudioBridge {
         Ready: false, Name: "noop", CaptureHandle: 0,
         RenderHandle: 0, SampleRateHz: 16000
     };
     Assert(!tv.BindBridge(s, bad, "noop"));
     AssertEq(s.LastError, "bridge_not_ready");
-    let desc = tv.NewBridgeDescriptor("native-host", 11, 22);
+    const desc = tv.NewBridgeDescriptor("native-host", 11, 22);
     Assert(tv.BindBridge(s, desc, "native-host"));
     Assert(tv.IsBridgeBound(s));
     AssertEq(s.Bridge.CaptureHandle, 11);
     AssertEq(s.Bridge.RenderHandle, 22);
     AssertEq(s.Bridge.SampleRateHz, 16000);
-    let cap = tv.Capture(s);
+    const cap = tv.Capture(s);
     Assert(cap.Supported);
     AssertEq(cap.Code, 3);
     AssertEq(cap.Message, "host_bridge_active: platform host owns capture/render");
     AssertEq(cap.CapturedFrames, 0);
-    let pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 8000);
-    let wire = tv.PackFrame(0, 50, 2, 2, pcm);
+    const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 8000);
+    const wire = tv.PackFrame(0, 50, 2, 2, pcm);
     var packet = tv.UnpackFrame(wire);
     packet.SenderId = "u2";
     Assert(tv.AddMember(s, "u2", "Alice", false));
     Assert(tv.SetMemberGain(s, "u2", 32768));
-    let gained = tv.PrepareRender(s, packet);
+    const gained = tv.PrepareRender(s, packet);
     Assert(gained.Valid);
     AssertEq(tv.GetPcmSample(gained.Pcm, 0), 4000);
     AssertEq(tv.GetPcmSample(packet.Pcm, 0), 8000);
-    let r = tv.Render(s, packet);
+    const r = tv.Render(s, packet);
     Assert(r.Supported);
     AssertEq(r.RenderedFrames, 0);
-    let badRender = tv.Render(s, tv.EmptyPacket());
+    const badRender = tv.Render(s, tv.EmptyPacket());
     Assert(!badRender.Supported);
     AssertEq(badRender.Code, 2);
     AssertEq(badRender.Message, "invalid_frame");

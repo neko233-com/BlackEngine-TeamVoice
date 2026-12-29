@@ -104,7 +104,7 @@ pub class Session {
         self.VoxOpen = false;
         var i: int32 = 0;
         while (i < self.Members.Len()) {
-            let m = self.Members.Get(i);
+            const m = self.Members.Get(i);
             m.Speaking = false;
             i += 1;
         }
@@ -145,7 +145,7 @@ pub class Session {
 
     pub fn AnalyzeVox(peakQ16: int64) -> bool {
         if (self.Mode != c.MODE_VOX || self.State != c.STATE_ROOM || self.Muted) { return false; }
-        let level = f.ClampGainQ16(peakQ16);
+        const level = f.ClampGainQ16(peakQ16);
         if (level >= c.VOX_ENTER_Q16) {
             if (!self.VoxOpen) { self.PushEvent("vox:open"); }
             self.VoxOpen = true;
@@ -205,7 +205,7 @@ pub class Session {
     }
 
     pub fn FindMember(id: string) -> t.Member {
-        let idx = self.IndexOfMember(id);
+        const idx = self.IndexOfMember(id);
         if (idx < 0) {
             return new t.Member {
                 Id: "", DisplayName: "", Muted: false, Speaking: false,
@@ -242,7 +242,7 @@ pub class Session {
     }
 
     pub fn RemoveMember(id: string) -> bool {
-        let idx = self.IndexOfMember(id);
+        const idx = self.IndexOfMember(id);
         if (idx < 0) { self.LastError = "unknown_member"; return false; }
         self.Members.RemoveAt(idx);
         self.PushEvent("member:remove:" + id);
@@ -251,9 +251,9 @@ pub class Session {
     }
 
     pub fn SetMemberMuted(id: string, muted: bool) -> bool {
-        let idx = self.IndexOfMember(id);
+        const idx = self.IndexOfMember(id);
         if (idx < 0) { self.LastError = "unknown_member"; return false; }
-        let m = self.Members.Get(idx);
+        const m = self.Members.Get(idx);
         m.Muted = muted;
         if (muted) { m.Speaking = false; }
         self.PushEvent("member:mute:" + id + ":" + BoolStr(muted));
@@ -261,7 +261,7 @@ pub class Session {
     }
 
     pub fn SetMemberPriority(id: string, priority: bool) -> bool {
-        let idx = self.IndexOfMember(id);
+        const idx = self.IndexOfMember(id);
         if (idx < 0) { self.LastError = "unknown_member"; return false; }
         self.Members.Get(idx).PrioritySpeaker = priority;
         self.PushEvent("member:priority:" + id + ":" + BoolStr(priority));
@@ -269,14 +269,14 @@ pub class Session {
     }
 
     pub fn SetMemberGain(id: string, gainQ16: int64) -> bool {
-        let idx = self.IndexOfMember(id);
+        const idx = self.IndexOfMember(id);
         if (idx < 0) { self.LastError = "unknown_member"; return false; }
         self.Members.Get(idx).GainQ16 = f.ClampGainQ16(gainQ16);
         return true;
     }
 
     pub fn MemberGainFor(senderId: string) -> int64 {
-        let m = self.FindMember(senderId);
+        const m = self.FindMember(senderId);
         if (m.Id != "") { return m.GainQ16; }
         return self.PlaybackGainQ16;
     }
@@ -289,8 +289,8 @@ pub class Session {
         if (self.PrioritySpeaker) { flags += c.FLAG_PRIORITY; }
         if (self.Mode == c.MODE_PTT) { flags += c.FLAG_PTT; } else { flags += c.FLAG_VOX; }
         if (endOfTalk) { flags += c.FLAG_END_OF_TALK; }
-        let gained = f.ApplyGainQ16(pcm, self.GainQ16);
-        let frame = f.PackFrame(self.NextSeq, self.Tick, c.CODEC_PCM16, flags, gained);
+        const gained = f.ApplyGainQ16(pcm, self.GainQ16);
+        const frame = f.PackFrame(self.NextSeq, self.Tick, c.CODEC_PCM16, flags, gained);
         if (frame.Len() != c.FRAME_BYTES) { return Bytes.New(0); }
         self.NextSeq += 1;
         self.OutFrames += 1;
@@ -298,9 +298,9 @@ pub class Session {
     }
 
     fn FadeMember(id: string, seq: int64, tick: int64, eot: bool) {
-        let idx = self.IndexOfMember(id);
+        const idx = self.IndexOfMember(id);
         if (idx < 0) { return; }
-        let m = self.Members.Get(idx);
+        const m = self.Members.Get(idx);
         m.LastSeq = seq;
         m.LastTick = tick;
         m.Speaking = !eot && !m.Muted;
@@ -311,7 +311,7 @@ pub class Session {
             return 1;
         }
         if (senderId == "") { self.LastError = "empty_sender"; return 1; }
-        let packet = f.UnpackFrame(data);
+        const packet = f.UnpackFrame(data);
         if (!packet.Valid) { self.LastError = "bad_frame"; return 1; }
         packet.SenderId = senderId;
         if (self.ExpectedInSeq < 0) {
@@ -319,7 +319,7 @@ pub class Session {
         } else if (packet.Seq < self.ExpectedInSeq) {
             self.ReorderedFrames += 1;
         } else {
-            let gap = packet.Seq - self.ExpectedInSeq;
+            const gap = packet.Seq - self.ExpectedInSeq;
             if (gap > c.MAX_SEQUENCE_GAP) {
                 self.LostFrames += c.MAX_SEQUENCE_GAP;
                 self.PushEvent("loss:resync");
@@ -330,12 +330,12 @@ pub class Session {
         }
         if (self.LastSeq < 0 || packet.Seq > self.LastSeq) { self.LastSeq = packet.Seq; }
         self.InFrames += 1;
-        let status = self.Jitter.Push(packet);
+        const status = self.Jitter.Push(packet);
         if (status == c.JITTER_DROP_OLDEST) { self.DroppedOldest += 1; }
         if (status == c.JITTER_LATE) { self.DroppedLate += 1; }
         if (status == c.JITTER_DUPLICATE) { self.DuplicateFrames += 1; }
         if (status == c.JITTER_OK || status == c.JITTER_DROP_OLDEST) {
-            let eot = f.HasFlag(packet.Flags, c.FLAG_END_OF_TALK);
+            const eot = f.HasFlag(packet.Flags, c.FLAG_END_OF_TALK);
             self.FadeMember(senderId, packet.Seq, packet.TimestampTicks, eot);
         }
         self.LastError = "";
@@ -344,7 +344,7 @@ pub class Session {
 
     // Single deterministic time source. No wall clock or randomness.
     pub fn Step(dtTicks: int64) -> f.FramePacket {
-        let none = f.EmptyPacket();
+        const none = f.EmptyPacket();
         if (dtTicks <= 0) { return none; }
         self.Tick += dtTicks;
 
@@ -366,7 +366,7 @@ pub class Session {
             self.VoxOpen = false;
             self.PushEvent("vox:close");
         }
-        let out = self.Jitter.Step(dtTicks);
+        const out = self.Jitter.Step(dtTicks);
         if (out.Valid) { self.PlayedFrames += 1; }
         return out;
     }
@@ -403,14 +403,14 @@ pub class Session {
     // to its own render handle; the core never accesses an audio device.
     pub fn PrepareRender(packet: f.FramePacket) -> f.FramePacket {
         if (!packet.Valid) { return f.EmptyPacket(); }
-        let gained = f.CopyPacket(packet);
+        const gained = f.CopyPacket(packet);
         gained.Pcm = f.ApplyGainQ16(packet.Pcm, self.MemberGainFor(packet.SenderId));
         return gained;
     }
 
     pub fn Render(packet: f.FramePacket) -> t.BridgeResult {
         if (!self.Bridge.Ready) { return t.UnsupportedResult(); }
-        let out = self.PrepareRender(packet);
+        const out = self.PrepareRender(packet);
         if (!out.Valid) {
             return new t.BridgeResult {
                 Supported: false, Code: c.BRIDGE_INVALID_FRAME, Message: "invalid_frame",

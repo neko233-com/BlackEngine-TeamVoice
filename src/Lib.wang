@@ -11,7 +11,7 @@ import "Bridge.wang" as bridge;
 @Version("1")
 
 // Optional macro gate name consumed by tools/sdk-macros.ps1 (main lane owns that script).
-pub let FEATURE_TEAMVOICE: string = "FEATURE_TEAMVOICE";
+pub const FEATURE_TEAMVOICE: string = "FEATURE_TEAMVOICE";
 
 pub fn FeatureMacroName() -> string { return consts.FEATURE_TEAMVOICE; }
 pub fn UnsupportedMessage() -> string { return bridge.UnsupportedMessage(); }
