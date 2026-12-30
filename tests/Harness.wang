@@ -1,39 +1,39 @@
 // Headless AOT harness for BlackEngine-TeamVoice: deterministic simulation replay.
 // No audio device, network or wall clock. Prints one line for VM/native parity.
-import "../src/Lib.wang" as tv;
-import "../src/Frame.wang" as frame;
+import "../src/Lib.wang" as TeamVoice;
+import "../src/Frame.wang" as HarnessVoiceFrame;
 
-fn digest(p: frame.FramePacket, acc: int64) -> int64 {
+fn digest(p: HarnessVoiceFrame.FramePacket, acc: int64) -> int64 {
     if (!p.Valid) { return acc * 31 + 7; }
     return acc * 31 + p.Seq * 13 + p.TimestampTicks * 3 +
-        tv.GetPcmSample(p.Pcm, 0) + tv.GetPcmSample(p.Pcm, 159) + p.Flags;
+        TeamVoice.GetPcmSample(p.Pcm, 0) + TeamVoice.GetPcmSample(p.Pcm, 159) + p.Flags;
 }
 
 fn main() {
-    const s = tv.NewSession("harness", "p1", 0);
+    const s = TeamVoice.NewSession("harness", "p1", 0);
     var ok: bool = true;
-    ok = ok && tv.FeatureMacroName() == "FEATURE_TEAMVOICE";
-    ok = ok && !tv.IsBridgeBound(s);
-    ok = ok && tv.Capture(s).Message == "unsupported: platform audio bridge not bound";
-    ok = ok && tv.Join(s, "harness", "p1");
-    tv.Step(s, 50);
-    ok = ok && tv.EnterRoom(s);
-    ok = ok && tv.AddMember(s, "u2", "Alice", false);
-    ok = ok && tv.SetPrioritySpeaker(s, true);
-    tv.SetGain(s, 32768);
-    ok = ok && tv.SetPtt(s, true);
+    ok = ok && TeamVoice.FeatureMacroName() == "FEATURE_TEAMVOICE";
+    ok = ok && !TeamVoice.IsBridgeBound(s);
+    ok = ok && TeamVoice.Capture(s).Message == "unsupported: platform audio bridge not bound";
+    ok = ok && TeamVoice.Join(s, "harness", "p1");
+    TeamVoice.Step(s, 50);
+    ok = ok && TeamVoice.EnterRoom(s);
+    ok = ok && TeamVoice.AddMember(s, "u2", "Alice", false);
+    ok = ok && TeamVoice.SetPrioritySpeaker(s, true);
+    TeamVoice.SetGain(s, 32768);
+    ok = ok && TeamVoice.SetPtt(s, true);
     var acc: int64 = 17;
     var i: int64 = 0;
     while (i < 24) {
-        const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 1000 + i * 100);
-        const wire = tv.BuildOutboundFrame(s, pcm, false);
+        const pcm = TeamVoice.WithPcmSample(TeamVoice.SilenceFrame(), 0, 1000 + i * 100);
+        const wire = TeamVoice.BuildOutboundFrame(s, pcm, false);
         ok = ok && wire.Len() == 336;
-        ok = ok && tv.SubmitFrame(s, "u2", wire) == 0;
-        acc = digest(tv.Step(s, 10), acc);
+        ok = ok && TeamVoice.SubmitFrame(s, "u2", wire) == 0;
+        acc = digest(TeamVoice.Step(s, 10), acc);
         i += 1;
     }
-    ok = ok && tv.Leave(s);
-    tv.Step(s, 20);
+    ok = ok && TeamVoice.Leave(s);
+    TeamVoice.Step(s, 20);
     ok = ok && s.State == 0;
     var status = "ok";
     if (!ok) { status = "FAIL"; }

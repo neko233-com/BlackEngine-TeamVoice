@@ -1,16 +1,16 @@
 // BlackEngine-TeamVoice — shared state classes and bounded jitter ring.
-import "Const.wang" as c;
-import "Frame.wang" as f;
+import "Const.wang" as TypesVoiceConstants;
+import "Frame.wang" as VoiceFrame;
 
 @Version("1")
 
 pub fn StateName(state: int32) -> string {
-    if (state == c.STATE_IDLE) { return "idle"; }
-    if (state == c.STATE_JOINING) { return "joining"; }
-    if (state == c.STATE_JOINED) { return "joined"; }
-    if (state == c.STATE_ROOM) { return "room"; }
-    if (state == c.STATE_MUTED) { return "muted"; }
-    if (state == c.STATE_LEAVING) { return "leaving"; }
+    if (state == TypesVoiceConstants.STATE_IDLE) { return "idle"; }
+    if (state == TypesVoiceConstants.STATE_JOINING) { return "joining"; }
+    if (state == TypesVoiceConstants.STATE_JOINED) { return "joined"; }
+    if (state == TypesVoiceConstants.STATE_ROOM) { return "room"; }
+    if (state == TypesVoiceConstants.STATE_MUTED) { return "muted"; }
+    if (state == TypesVoiceConstants.STATE_LEAVING) { return "leaving"; }
     return "unknown";
 }
 
@@ -45,7 +45,7 @@ pub class BridgeResult {
 
 pub fn UnsupportedResult() -> BridgeResult {
     return new BridgeResult {
-        Supported: false, Code: c.BRIDGE_UNSUPPORTED, Message: c.UNSUPPORTED_BRIDGE,
+        Supported: false, Code: TypesVoiceConstants.BRIDGE_UNSUPPORTED, Message: TypesVoiceConstants.UNSUPPORTED_BRIDGE,
         CapturedFrames: 0, RenderedFrames: 0
     };
 }
@@ -77,14 +77,14 @@ pub class JitterBuffer {
     DroppedOldest: int64;
     DroppedLate: int64;
     DuplicateFrames: int64;
-    Slots: List<f.FramePacket>;
+    Slots: List<VoiceFrame.FramePacket>;
 
     pub fn Depth() -> int32 { return self.Count; }
 
     pub fn Reset() {
         var i: int32 = 0;
         while (i < self.Capacity) {
-            self.Slots.Set(i, f.EmptyPacket());
+            self.Slots.Set(i, VoiceFrame.EmptyPacket());
             i += 1;
         }
         self.Head = 0;
@@ -94,17 +94,17 @@ pub class JitterBuffer {
         self.NextEmitSeq = 0;
     }
 
-    pub fn Push(packet: f.FramePacket) -> int32 {
+    pub fn Push(packet: VoiceFrame.FramePacket) -> int32 {
         if (!packet.Valid) {
             self.DroppedLate += 1;
-            return c.JITTER_LATE;
+            return TypesVoiceConstants.JITTER_LATE;
         }
         if (self.Count > 0) {
             const oldest = self.Slots.Get(self.Head);
             const newest = self.Slots.Get((self.Head + self.Count - 1) % self.Capacity);
             if (packet.Seq < oldest.Seq || packet.Seq < self.NextEmitSeq) {
                 self.DroppedLate += 1;
-                return c.JITTER_LATE;
+                return TypesVoiceConstants.JITTER_LATE;
             }
             if (packet.Seq <= newest.Seq) {
                 var k: int32 = 0;
@@ -112,19 +112,19 @@ pub class JitterBuffer {
                     const slot = self.Slots.Get((self.Head + k) % self.Capacity);
                     if (slot.Seq == packet.Seq) {
                         self.DuplicateFrames += 1;
-                        return c.JITTER_DUPLICATE;
+                        return TypesVoiceConstants.JITTER_DUPLICATE;
                     }
                     k += 1;
                 }
             }
         }
-        var status: int32 = c.JITTER_OK;
+        var status: int32 = TypesVoiceConstants.JITTER_OK;
         if (self.Count >= self.Capacity) {
-            self.Slots.Set(self.Head, f.EmptyPacket());
+            self.Slots.Set(self.Head, VoiceFrame.EmptyPacket());
             self.Head = (self.Head + 1) % self.Capacity;
             self.Count -= 1;
             self.DroppedOldest += 1;
-            status = c.JITTER_DROP_OLDEST;
+            status = TypesVoiceConstants.JITTER_DROP_OLDEST;
         }
         var pos: int32 = self.Count;
         var k: int32 = 0;
@@ -137,21 +137,21 @@ pub class JitterBuffer {
         while (i > pos) {
             const src = (self.Head + i - 1) % self.Capacity;
             const dst = (self.Head + i) % self.Capacity;
-            self.Slots.Set(dst, f.CopyPacket(self.Slots.Get(src)));
+            self.Slots.Set(dst, VoiceFrame.CopyPacket(self.Slots.Get(src)));
             i -= 1;
         }
-        self.Slots.Set((self.Head + pos) % self.Capacity, f.CopyPacket(packet));
+        self.Slots.Set((self.Head + pos) % self.Capacity, VoiceFrame.CopyPacket(packet));
         self.Count += 1;
         return status;
     }
 
     // Deterministic playout clock: no wall clock, at most one frame per Step.
-    pub fn Step(dtTicks: int64) -> f.FramePacket {
-        const none = f.EmptyPacket();
+    pub fn Step(dtTicks: int64) -> VoiceFrame.FramePacket {
+        const none = VoiceFrame.EmptyPacket();
         if (dtTicks <= 0) { return none; }
         self.AccumTicks += dtTicks;
-        if (self.AccumTicks < c.FRAME_DURATION_TICKS) { return none; }
-        self.AccumTicks -= c.FRAME_DURATION_TICKS;
+        if (self.AccumTicks < TypesVoiceConstants.FRAME_DURATION_TICKS) { return none; }
+        self.AccumTicks -= TypesVoiceConstants.FRAME_DURATION_TICKS;
         if (!self.Started) {
             if (self.Count < self.TargetDepth) {
                 self.Underruns += 1;
@@ -167,12 +167,12 @@ pub class JitterBuffer {
         }
         const head = self.Head;
         const out = self.Slots.Get(head);
-        self.Slots.Set(head, f.EmptyPacket());
+        self.Slots.Set(head, VoiceFrame.EmptyPacket());
         self.Head = (self.Head + 1) % self.Capacity;
         self.Count -= 1;
         self.Emitted += 1;
         self.NextEmitSeq = out.Seq + 1;
-        return f.CopyPacket(out);
+        return VoiceFrame.CopyPacket(out);
     }
 }
 
@@ -183,10 +183,10 @@ pub fn NewJitter(capacity: int32, targetDepth: int32) -> JitterBuffer {
     var target = targetDepth;
     if (target < 0) { target = 0; }
     if (target >= cap) { target = cap - 1; }
-    const slots: List<f.FramePacket> = List.New();
+    const slots: List<VoiceFrame.FramePacket> = List.New();
     var i: int32 = 0;
     while (i < cap) {
-        slots.Push(f.EmptyPacket());
+        slots.Push(VoiceFrame.EmptyPacket());
         i += 1;
     }
     return new JitterBuffer {

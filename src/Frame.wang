@@ -1,12 +1,12 @@
 // BlackEngine-TeamVoice — fixed-size voice frame envelope and fixed-point gain.
-import "Const.wang" as c;
+import "Const.wang" as VoiceConstants;
 
 @Version("1")
 
-pub fn HeaderBytes() -> int32 { return c.HEADER_BYTES; }
-pub fn FrameBytes() -> int32 { return c.FRAME_BYTES; }
-pub fn PcmFrameBytes() -> int32 { return c.PCM_FRAME_BYTES; }
-pub fn SilenceFrame() -> bytes { return Bytes.New(c.PCM_FRAME_BYTES); }
+pub fn HeaderBytes() -> int32 { return VoiceConstants.HEADER_BYTES; }
+pub fn FrameBytes() -> int32 { return VoiceConstants.FRAME_BYTES; }
+pub fn PcmFrameBytes() -> int32 { return VoiceConstants.PCM_FRAME_BYTES; }
+pub fn SilenceFrame() -> bytes { return Bytes.New(VoiceConstants.PCM_FRAME_BYTES); }
 
 pub class FramePacket {
     Valid: bool;
@@ -66,7 +66,7 @@ fn ReadI16LE(src: bytes, pos: int32) -> int64 {
 
 pub fn ClampGainQ16(gainQ16: int64) -> int64 {
     if (gainQ16 < 0) { return 0; }
-    if (gainQ16 > c.GAIN_Q16_MAX) { return c.GAIN_Q16_MAX; }
+    if (gainQ16 > VoiceConstants.GAIN_Q16_MAX) { return VoiceConstants.GAIN_Q16_MAX; }
     return gainQ16;
 }
 
@@ -78,17 +78,17 @@ pub fn HasFlag(flags: int32, weight: int32) -> bool {
 
 // Fixed-point Q16 PCM16 gain, rounded half away from zero and clamped to int16.
 pub fn ApplyGainQ16(pcm: bytes, gainQ16: int64) -> bytes {
-    if (pcm.Len() != c.PCM_FRAME_BYTES) { return Bytes.New(0); }
+    if (pcm.Len() != VoiceConstants.PCM_FRAME_BYTES) { return Bytes.New(0); }
     const g = ClampGainQ16(gainQ16);
-    const out = Bytes.New(c.PCM_FRAME_BYTES);
+    const out = Bytes.New(VoiceConstants.PCM_FRAME_BYTES);
     var i: int32 = 0;
-    while (i < c.PCM_FRAME_SAMPLES) {
+    while (i < VoiceConstants.PCM_FRAME_SAMPLES) {
         const sample = ReadI16LE(pcm, i * 2);
         var scaled: int64 = 0;
         if (sample >= 0) {
-            scaled = (sample * g + 32768) / c.GAIN_Q16_ONE;
+            scaled = (sample * g + 32768) / VoiceConstants.GAIN_Q16_ONE;
         } else {
-            scaled = -((-sample * g + 32768) / c.GAIN_Q16_ONE);
+            scaled = -((-sample * g + 32768) / VoiceConstants.GAIN_Q16_ONE);
         }
         var u = scaled;
         if (u > 32767) { u = 32767; }
@@ -112,17 +112,17 @@ pub fn CopyBytes(data: bytes) -> bytes {
 }
 
 pub fn GetPcmSample(pcm: bytes, index: int32) -> int64 {
-    if (pcm.Len() != c.PCM_FRAME_BYTES || index < 0 || index >= c.PCM_FRAME_SAMPLES) { return 0; }
+    if (pcm.Len() != VoiceConstants.PCM_FRAME_BYTES || index < 0 || index >= VoiceConstants.PCM_FRAME_SAMPLES) { return 0; }
     return ReadI16LE(pcm, index * 2);
 }
 
 pub fn WithPcmSample(pcm: bytes, index: int32, value: int64) -> bytes {
-    if (pcm.Len() != c.PCM_FRAME_BYTES || index < 0 || index >= c.PCM_FRAME_SAMPLES) {
+    if (pcm.Len() != VoiceConstants.PCM_FRAME_BYTES || index < 0 || index >= VoiceConstants.PCM_FRAME_SAMPLES) {
         return Bytes.New(0);
     }
-    const out = Bytes.New(c.PCM_FRAME_BYTES);
+    const out = Bytes.New(VoiceConstants.PCM_FRAME_BYTES);
     var i: int32 = 0;
-    while (i < c.PCM_FRAME_BYTES) {
+    while (i < VoiceConstants.PCM_FRAME_BYTES) {
         out[i] = pcm[i];
         i += 1;
     }
@@ -138,15 +138,15 @@ pub fn WithPcmSample(pcm: bytes, index: int32, value: int64) -> bytes {
 // Fixed 336-byte envelope: magic(2), version(1), codec(1), seq u32le(4),
 // timestamp ticks u32le(4), flags(2), payload bytes u16le(2), PCM16 LE(320).
 pub fn PackFrame(seq: int64, timestampTicks: int64, codec: int32, flags: int32, pcm: bytes) -> bytes {
-    if (pcm.Len() != c.PCM_FRAME_BYTES) { return Bytes.New(0); }
-    if (codec != c.CODEC_PCM16 && codec != c.CODEC_OPUS) { return Bytes.New(0); }
+    if (pcm.Len() != VoiceConstants.PCM_FRAME_BYTES) { return Bytes.New(0); }
+    if (codec != VoiceConstants.CODEC_PCM16 && codec != VoiceConstants.CODEC_OPUS) { return Bytes.New(0); }
     var f = flags;
     if (f < 0) { f = 0; }
-    f = f % (c.FLAG_MASK + 1);
-    const out = Bytes.New(c.FRAME_BYTES);
-    out[0] = c.FRAME_MAGIC_0;
-    out[1] = c.FRAME_MAGIC_1;
-    out[2] = c.FRAME_VERSION;
+    f = f % (VoiceConstants.FLAG_MASK + 1);
+    const out = Bytes.New(VoiceConstants.FRAME_BYTES);
+    out[0] = VoiceConstants.FRAME_MAGIC_0;
+    out[1] = VoiceConstants.FRAME_MAGIC_1;
+    out[2] = VoiceConstants.FRAME_VERSION;
     out[3] = codec;
     const sq = U32(seq);
     out[4] = U8(sq);
@@ -160,11 +160,11 @@ pub fn PackFrame(seq: int64, timestampTicks: int64, codec: int32, flags: int32, 
     out[11] = U8(ts / 16777216);
     out[12] = U8(f);
     out[13] = U8(f / 256);
-    out[14] = U8(c.PCM_FRAME_BYTES);
-    out[15] = U8(c.PCM_FRAME_BYTES / 256);
+    out[14] = U8(VoiceConstants.PCM_FRAME_BYTES);
+    out[15] = U8(VoiceConstants.PCM_FRAME_BYTES / 256);
     var i: int32 = 0;
-    while (i < c.PCM_FRAME_BYTES) {
-        out[c.HEADER_BYTES + i] = pcm[i];
+    while (i < VoiceConstants.PCM_FRAME_BYTES) {
+        out[VoiceConstants.HEADER_BYTES + i] = pcm[i];
         i += 1;
     }
     return out;
@@ -172,18 +172,18 @@ pub fn PackFrame(seq: int64, timestampTicks: int64, codec: int32, flags: int32, 
 
 pub fn UnpackFrame(data: bytes) -> FramePacket {
     const bad = EmptyPacket();
-    if (data.Len() != c.FRAME_BYTES) { return bad; }
-    if (data[0] != c.FRAME_MAGIC_0 || data[1] != c.FRAME_MAGIC_1) { return bad; }
-    if (data[2] != c.FRAME_VERSION) { return bad; }
+    if (data.Len() != VoiceConstants.FRAME_BYTES) { return bad; }
+    if (data[0] != VoiceConstants.FRAME_MAGIC_0 || data[1] != VoiceConstants.FRAME_MAGIC_1) { return bad; }
+    if (data[2] != VoiceConstants.FRAME_VERSION) { return bad; }
     const codec: int32 = data[3] as int32;
-    if (codec != c.CODEC_PCM16 && codec != c.CODEC_OPUS) { return bad; }
-    if (GetU16LE(data, 14) != c.PCM_FRAME_BYTES) { return bad; }
+    if (codec != VoiceConstants.CODEC_PCM16 && codec != VoiceConstants.CODEC_OPUS) { return bad; }
+    if (GetU16LE(data, 14) != VoiceConstants.PCM_FRAME_BYTES) { return bad; }
     const flags: int32 = GetU16LE(data, 12) as int32;
-    if (flags > c.FLAG_MASK) { return bad; }
-    const pcm = Bytes.New(c.PCM_FRAME_BYTES);
+    if (flags > VoiceConstants.FLAG_MASK) { return bad; }
+    const pcm = Bytes.New(VoiceConstants.PCM_FRAME_BYTES);
     var i: int32 = 0;
-    while (i < c.PCM_FRAME_BYTES) {
-        pcm[i] = data[c.HEADER_BYTES + i];
+    while (i < VoiceConstants.PCM_FRAME_BYTES) {
+        pcm[i] = data[VoiceConstants.HEADER_BYTES + i];
         i += 1;
     }
     return new FramePacket {

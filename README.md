@@ -1,6 +1,6 @@
 # BlackEngine-TeamVoice：开黑语音底层核心
 
-`packages/blackengine-teamvoice` 是纯 Wang、AOT-ready 的**语音核心库**，不包含麦克风采集、扬声器渲染、编解码器实现、网络传输或任何平台音频后端。它只负责确定性会话状态、房间成员、PTT/VOX 门控、固定帧信封、抖动缓冲、丢包/乱序统计、定点增益与宿主桥接契约。真实音频设备与网络必须由宿主按本文档注入。
+本独立包是纯 Wang、AOT-ready 的**语音核心库**，不包含麦克风采集、扬声器渲染、编解码器实现、网络传输或任何平台音频后端。它只负责确定性会话状态、房间成员、PTT/VOX 门控、固定帧信封、抖动缓冲、丢包/乱序统计、定点增益与宿主桥接契约。真实音频设备与网络必须由宿主按本文档注入。
 
 ## 模块与 AOT 边界
 
@@ -13,8 +13,7 @@
 | `src/Bridge.wang` | 宿主桥接门面（未绑定时显式 `unsupported`） |
 | `src/Lib.wang` | 包入口与统一转发 API |
 
-- 入口 `entry = "src/Lib.wang"`，无第三方依赖；全部公开 API 为 PascalCase 函数或类方法，符合当前 Wang AOT 与严格所有权（`wang check --ownership`）约束。
-- 不使用 `const`、`match`、`enum`、`trait`、`null`、位运算、`try/catch`、顶层 `var`、if-表达式或解释器/VM 专属内建（如 `Net.HttpFetch`）；`@Version("1")` 位于 `import` 之后且只附加在首个无显式所有权修饰的函数上。
+- 独立入口 `src/Lib.wang`，包版本 0.1.0，无第三方依赖。声明 Wang 1.0.11 与 BlackEngine >=0.5.0（最低要求，不代表未来版本已经实际验收）。公共模块别名采用 PascalCase，使用 `const` 和 `var` 的当前所有权语义。
 - 严格所有权下可变状态通过类方法与 `self` 修改；容器元素返回时显式复制（`CopyPacket` / `CopyMember` / `CopyBytes`），无悬垂借用。状态类可在 VM、native 测试与 `build-bin` AOT 之间同源码编译。
 - 模拟入口统一为 `Step(s, dtTicks)`（或 `JitterBuffer.Step(dtTicks)`）：`dtTicks` 为唯一时间源，不读墙钟、不读随机源、不访问设备。同一初始状态 + 同一 tick 序列得到同一输出与统计。
 
@@ -63,22 +62,29 @@ Message = "unsupported: platform audio bridge not bound"
 
 ## 可选宏门控
 
-公开常量 `FEATURE_TEAMVOICE = "FEATURE_TEAMVOICE"`（`Lib.wang` 与 `Const.wang` 同名导出，`FeatureMacroName()` 可查询）。主车道维护的 `tools/sdk-macros.ps1` 与宏注册表 `packages/blackengine-sdk/src/Macros.wang` 可用该宏名控制是否把 `packages/blackengine-teamvoice` 纳入构建；本车道不修改这两个文件，也不把核心代码编译进默认玩家包。若要在正式宏校验中启用，需由主车道将 `FEATURE_TEAMVOICE` 加入注册表与白名单。未启用宏时宿主不得假装支持语音。
+公开常量 `FEATURE_TEAMVOICE = "FEATURE_TEAMVOICE"`（`FeatureMacroName()` 可查询）。外部引擎可使用显式宏门控本独立包，当前没有声明已集成进默认玩家包。未启用或未绑定真实宿主时不得假装支持语音。
 
 ## 多平台说明（App + 小游戏）
 
-- **桌面 / 移动 App（Windows、macOS、Linux、Android、iOS）**：核心 Wang 库在三个桌面宿主上原生 AOT 编译；真实采集与渲染由各平台宿主桥实现（例如 Windows WASAPI、macOS CoreAudio、Android Oboe/AAudio、iOS AVAudioSession + AudioUnit）。核心规则一致，设备权限、后台中断和音频会话分类属于宿主职责。
+- **桌面 / 移动 App（Windows、macOS、Linux、Android、iOS）**：核心 Wang 库当前检查点已在 Apple Silicon macOS 官方 1.0.11 中通过原生 AOT；其他平台需分别验收。真实采集与渲染由各平台宿主桥实现（例如 Windows WASAPI、macOS CoreAudio、Android Oboe/AAudio、iOS AVAudioSession + AudioUnit）。核心规则一致，设备权限、后台中断和音频会话分类属于宿主职责。
 - **微信 / 抖音小游戏**：核心仍为纯 Wang 逻辑，可随 WBC / AOT 分发；宿主需提供小游戏平台允许的原生音频录制/播放接口（不得降级为 WebView 或 HTML），并通过同一 `AudioBridge` 描述符合入。抖音仅允许 WebGPU 图形策略，与音频桥独立； AppID 不是凭据，认证材料不得写入包内。
 - **线上热更**：仅下发签名 WBC / 元数据 / 资源并校验 target、WBC ABI、布局哈希、证书链与 anti-rollback；不向发布包下发 native slab、动态库或 JIT 映像。iOS/iPadOS/macOS 线上热更必须纯解释执行，禁止 `PROT_EXEC`、下载代码 `dlopen` 和 JIT。语音核心自身不加载任何代码。
 
 ## 验证与未验证边界
 
-```powershell
-pwsh -NoProfile -File ./tools/test-team-voice.ps1
-openspec validate team-voice --strict --no-interactive
+核对官方 Wang 1.0.11 发行摘要，使用 CWANG=0，在包根目录执行：
+
+```sh
+wang check . --ownership
+wang check tests/Harness.wang --ownership
+wang test tests --strict -j1
+wang test tests --strict -j1 --wbc
+wang test tests --strict -j1 --native
+wang run tests/Harness.wang
+wang build-bin tests/Harness.wang --backend native --no-plugins --target macos --out build/harness
 ```
 
-`tools/test-team-voice.ps1` 输出单行 JSON，覆盖全部 `src/*.wang`、`tests/*.wang` 与 harness 的 `wang check --ownership`，14 项 VM `@Test`、14 项 `--strict --native` 测试，以及通过 `Invoke-BeBuildBin` 编译的 `tests/Harness.wang` 在 VM 与原生 AOT 间的确定性输出对拍。
+当前 Mac ARM64 真实验收：主入口 6 模块 124 函数、Harness 7 模块 126 函数，严格所有权均零诊断。5 个独立合成测试文件 Source、WBC、native 各 14/14，无失败/无不支持。纯原生 Harness Mach-O arm64 在空 PATH 执行，和 Source 输出完整字节相同：`teamvoice ok digest=8971542768620064720 played=22 out=24 in=24 events=8`（stdout SHA256 2bcd8deb21bb5fb3b260e20ef7aa648f495a76818244787173bd8bb64d84a8c9）。无真实音频和网络。
 
 **未验证 / 明确不支持**：
 

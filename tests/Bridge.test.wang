@@ -1,30 +1,30 @@
-import "../src/Lib.wang" as tv;
-import "../src/Types.wang" as types;
-import "../src/Session.wang" as session;
+import "../src/Lib.wang" as TeamVoice;
+import "../src/Types.wang" as BridgeTestVoiceTypes;
+import "../src/Session.wang" as BridgeTestVoiceSession;
 
-fn activeSession() -> session.Session {
-    const s = tv.NewSession("room-9", "p1", 0);
-    Assert(tv.Join(s, "room-9", "p1"));
-    tv.Step(s, 50);
-    Assert(tv.EnterRoom(s));
+fn activeSession() -> BridgeTestVoiceSession.Session {
+    const s = TeamVoice.NewSession("room-9", "p1", 0);
+    Assert(TeamVoice.Join(s, "room-9", "p1"));
+    TeamVoice.Step(s, 50);
+    Assert(TeamVoice.EnterRoom(s));
     return s;
 }
 
 @Test
 fn unbound_bridge_reports_explicit_unsupported(){
     const s = activeSession();
-    AssertEq(tv.FeatureMacroName(), "FEATURE_TEAMVOICE");
-    AssertEq(tv.FEATURE_TEAMVOICE, "FEATURE_TEAMVOICE");
-    Assert(!tv.IsBridgeBound(s));
-    const cap = tv.Capture(s);
+    AssertEq(TeamVoice.FeatureMacroName(), "FEATURE_TEAMVOICE");
+    AssertEq(TeamVoice.FEATURE_TEAMVOICE, "FEATURE_TEAMVOICE");
+    Assert(!TeamVoice.IsBridgeBound(s));
+    const cap = TeamVoice.Capture(s);
     Assert(!cap.Supported);
     AssertEq(cap.Code, 0);
     AssertEq(cap.Message, "unsupported: platform audio bridge not bound");
-    AssertEq(tv.UnsupportedMessage(), cap.Message);
-    AssertEq(tv.UnsupportedResult().Message, cap.Message);
-    const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 2000);
-    const frame = tv.PackFrame(0, 50, 2, 2, pcm);
-    const out = tv.Render(s, tv.UnpackFrame(frame));
+    AssertEq(TeamVoice.UnsupportedMessage(), cap.Message);
+    AssertEq(TeamVoice.UnsupportedResult().Message, cap.Message);
+    const pcm = TeamVoice.WithPcmSample(TeamVoice.SilenceFrame(), 0, 2000);
+    const frame = TeamVoice.PackFrame(0, 50, 2, 2, pcm);
+    const out = TeamVoice.Render(s, TeamVoice.UnpackFrame(frame));
     Assert(!out.Supported);
     AssertEq(out.Message, "unsupported: platform audio bridge not bound");
     AssertEq(out.CapturedFrames, 0);
@@ -34,37 +34,37 @@ fn unbound_bridge_reports_explicit_unsupported(){
 @Test
 fn injected_descriptor_activates_host_owned_contract(){
     const s = activeSession();
-    const bad = new types.AudioBridge {
+    const bad = new BridgeTestVoiceTypes.AudioBridge {
         Ready: false, Name: "noop", CaptureHandle: 0,
         RenderHandle: 0, SampleRateHz: 16000
     };
-    Assert(!tv.BindBridge(s, bad, "noop"));
+    Assert(!TeamVoice.BindBridge(s, bad, "noop"));
     AssertEq(s.LastError, "bridge_not_ready");
-    const desc = tv.NewBridgeDescriptor("native-host", 11, 22);
-    Assert(tv.BindBridge(s, desc, "native-host"));
-    Assert(tv.IsBridgeBound(s));
+    const desc = TeamVoice.NewBridgeDescriptor("native-host", 11, 22);
+    Assert(TeamVoice.BindBridge(s, desc, "native-host"));
+    Assert(TeamVoice.IsBridgeBound(s));
     AssertEq(s.Bridge.CaptureHandle, 11);
     AssertEq(s.Bridge.RenderHandle, 22);
     AssertEq(s.Bridge.SampleRateHz, 16000);
-    const cap = tv.Capture(s);
+    const cap = TeamVoice.Capture(s);
     Assert(cap.Supported);
     AssertEq(cap.Code, 3);
     AssertEq(cap.Message, "host_bridge_active: platform host owns capture/render");
     AssertEq(cap.CapturedFrames, 0);
-    const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 8000);
-    const wire = tv.PackFrame(0, 50, 2, 2, pcm);
-    var packet = tv.UnpackFrame(wire);
+    const pcm = TeamVoice.WithPcmSample(TeamVoice.SilenceFrame(), 0, 8000);
+    const wire = TeamVoice.PackFrame(0, 50, 2, 2, pcm);
+    var packet = TeamVoice.UnpackFrame(wire);
     packet.SenderId = "u2";
-    Assert(tv.AddMember(s, "u2", "Alice", false));
-    Assert(tv.SetMemberGain(s, "u2", 32768));
-    const gained = tv.PrepareRender(s, packet);
+    Assert(TeamVoice.AddMember(s, "u2", "Alice", false));
+    Assert(TeamVoice.SetMemberGain(s, "u2", 32768));
+    const gained = TeamVoice.PrepareRender(s, packet);
     Assert(gained.Valid);
-    AssertEq(tv.GetPcmSample(gained.Pcm, 0), 4000);
-    AssertEq(tv.GetPcmSample(packet.Pcm, 0), 8000);
-    const r = tv.Render(s, packet);
+    AssertEq(TeamVoice.GetPcmSample(gained.Pcm, 0), 4000);
+    AssertEq(TeamVoice.GetPcmSample(packet.Pcm, 0), 8000);
+    const r = TeamVoice.Render(s, packet);
     Assert(r.Supported);
     AssertEq(r.RenderedFrames, 0);
-    const badRender = tv.Render(s, tv.EmptyPacket());
+    const badRender = TeamVoice.Render(s, TeamVoice.EmptyPacket());
     Assert(!badRender.Supported);
     AssertEq(badRender.Code, 2);
     AssertEq(badRender.Message, "invalid_frame");

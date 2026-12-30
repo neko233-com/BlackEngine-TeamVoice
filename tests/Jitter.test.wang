@@ -1,66 +1,66 @@
-import "../src/Lib.wang" as tv;
-import "../src/Frame.wang" as frame;
+import "../src/Lib.wang" as TeamVoice;
+import "../src/Frame.wang" as JitterTestVoiceFrame;
 
-fn packet(seq: int64) -> frame.FramePacket {
-    const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, seq);
-    const wire = tv.PackFrame(seq, seq * 10, 2, 0, pcm);
-    return tv.UnpackFrame(wire);
+fn packet(seq: int64) -> JitterTestVoiceFrame.FramePacket {
+    const pcm = TeamVoice.WithPcmSample(TeamVoice.SilenceFrame(), 0, seq);
+    const wire = TeamVoice.PackFrame(seq, seq * 10, 2, 0, pcm);
+    return TeamVoice.UnpackFrame(wire);
 }
 
 @Test
 fn bounded_ring_drop_oldest_policy(){
-    const j = tv.NewJitter(3, 1);
-    AssertEq(tv.JitterDepth(j), 0);
-    AssertEq(tv.PushJitter(j, packet(0)), 0);
-    AssertEq(tv.PushJitter(j, packet(1)), 0);
-    AssertEq(tv.PushJitter(j, packet(2)), 0);
-    AssertEq(tv.JitterDepth(j), 3);
-    AssertEq(tv.PushJitter(j, packet(3)), 3);
-    AssertEq(tv.JitterDepth(j), 3);
+    const j = TeamVoice.NewJitter(3, 1);
+    AssertEq(TeamVoice.JitterDepth(j), 0);
+    AssertEq(TeamVoice.PushJitter(j, packet(0)), 0);
+    AssertEq(TeamVoice.PushJitter(j, packet(1)), 0);
+    AssertEq(TeamVoice.PushJitter(j, packet(2)), 0);
+    AssertEq(TeamVoice.JitterDepth(j), 3);
+    AssertEq(TeamVoice.PushJitter(j, packet(3)), 3);
+    AssertEq(TeamVoice.JitterDepth(j), 3);
     AssertEq(j.DroppedOldest, 1);
-    const first = tv.StepJitter(j, 10);
+    const first = TeamVoice.StepJitter(j, 10);
     Assert(first.Valid);
     AssertEq(first.Seq, 1);
-    const second = tv.StepJitter(j, 10);
+    const second = TeamVoice.StepJitter(j, 10);
     AssertEq(second.Seq, 2);
-    const third = tv.StepJitter(j, 10);
+    const third = TeamVoice.StepJitter(j, 10);
     AssertEq(third.Seq, 3);
-    Assert(!tv.StepJitter(j, 10).Valid);
+    Assert(!TeamVoice.StepJitter(j, 10).Valid);
     AssertEq(j.Underruns, 1);
     AssertEq(j.Emitted, 3);
 }
 
 @Test
 fn ordered_insertion_duplicate_late_and_reset(){
-    const j = tv.NewJitter(4, 2);
-    AssertEq(tv.PushJitter(j, packet(3)), 0);
-    AssertEq(tv.PushJitter(j, packet(5)), 0);
-    AssertEq(tv.PushJitter(j, packet(4)), 0);
-    AssertEq(tv.JitterDepth(j), 3);
-    AssertEq(tv.PushJitter(j, packet(4)), 1);
+    const j = TeamVoice.NewJitter(4, 2);
+    AssertEq(TeamVoice.PushJitter(j, packet(3)), 0);
+    AssertEq(TeamVoice.PushJitter(j, packet(5)), 0);
+    AssertEq(TeamVoice.PushJitter(j, packet(4)), 0);
+    AssertEq(TeamVoice.JitterDepth(j), 3);
+    AssertEq(TeamVoice.PushJitter(j, packet(4)), 1);
     AssertEq(j.DuplicateFrames, 1);
-    AssertEq(tv.PushJitter(j, packet(2)), 2);
+    AssertEq(TeamVoice.PushJitter(j, packet(2)), 2);
     AssertEq(j.DroppedLate, 1);
-    AssertEq(tv.StepJitter(j, 10).Seq, 3);
-    AssertEq(tv.PushJitter(j, packet(3)), 2);
-    AssertEq(tv.StepJitter(j, 10).Seq, 4);
-    AssertEq(tv.StepJitter(j, 10).Seq, 5);
+    AssertEq(TeamVoice.StepJitter(j, 10).Seq, 3);
+    AssertEq(TeamVoice.PushJitter(j, packet(3)), 2);
+    AssertEq(TeamVoice.StepJitter(j, 10).Seq, 4);
+    AssertEq(TeamVoice.StepJitter(j, 10).Seq, 5);
     j.Reset();
-    AssertEq(tv.JitterDepth(j), 0);
+    AssertEq(TeamVoice.JitterDepth(j), 0);
     AssertEq(j.Emitted, 3);
     Assert(!j.Started);
 }
 
 @Test
 fn step_is_deterministic_on_tick_sequence(){
-    const a = tv.NewJitter(6, 2);
-    const b = tv.NewJitter(6, 2);
+    const a = TeamVoice.NewJitter(6, 2);
+    const b = TeamVoice.NewJitter(6, 2);
     var seq: int64 = 0;
     while (seq < 12) {
-        AssertEq(tv.PushJitter(a, packet(seq)), 0);
-        AssertEq(tv.PushJitter(b, packet(seq)), 0);
-        const outA = tv.StepJitter(a, 10);
-        const outB = tv.StepJitter(b, 10);
+        AssertEq(TeamVoice.PushJitter(a, packet(seq)), 0);
+        AssertEq(TeamVoice.PushJitter(b, packet(seq)), 0);
+        const outA = TeamVoice.StepJitter(a, 10);
+        const outB = TeamVoice.StepJitter(b, 10);
         AssertEq(outA.Seq, outB.Seq);
         AssertEq(outA.Valid, outB.Valid);
         AssertEq(outA.TimestampTicks, outB.TimestampTicks);

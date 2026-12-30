@@ -1,74 +1,74 @@
-import "../src/Lib.wang" as tv;
+import "../src/Lib.wang" as TeamVoice;
 
 fn samplePcm() -> bytes {
-    const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 1000);
-    Assert(pcm.Len() == tv.PcmFrameBytes());
+    const pcm = TeamVoice.WithPcmSample(TeamVoice.SilenceFrame(), 0, 1000);
+    Assert(pcm.Len() == TeamVoice.PcmFrameBytes());
     return pcm;
 }
 
 @Test
 fn envelope_roundtrip_and_header_fields(){
-    var pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, 1234);
-    pcm = tv.WithPcmSample(pcm, 159, -4321);
+    var pcm = TeamVoice.WithPcmSample(TeamVoice.SilenceFrame(), 0, 1234);
+    pcm = TeamVoice.WithPcmSample(pcm, 159, -4321);
     const flags = 1 + 2 + 8;
-    const frame = tv.PackFrame(17, 250, 2, flags, pcm);
-    AssertEq(frame.Len(), tv.FrameBytes());
+    const frame = TeamVoice.PackFrame(17, 250, 2, flags, pcm);
+    AssertEq(frame.Len(), TeamVoice.FrameBytes());
     AssertEq(frame.Len(), 336);
-    AssertEq(tv.HeaderBytes(), 16);
-    AssertEq(tv.PcmFrameBytes(), 320);
-    const p = tv.UnpackFrame(frame);
+    AssertEq(TeamVoice.HeaderBytes(), 16);
+    AssertEq(TeamVoice.PcmFrameBytes(), 320);
+    const p = TeamVoice.UnpackFrame(frame);
     Assert(p.Valid);
     AssertEq(p.Seq, 17);
     AssertEq(p.TimestampTicks, 250);
     AssertEq(p.Codec, 2);
     AssertEq(p.Flags, flags);
-    Assert(tv.HasFlag(p.Flags, 1));
-    Assert(tv.HasFlag(p.Flags, 2));
-    Assert(!tv.HasFlag(p.Flags, 4));
-    Assert(tv.HasFlag(p.Flags, 8));
-    AssertEq(tv.GetPcmSample(p.Pcm, 0), 1234);
-    AssertEq(tv.GetPcmSample(p.Pcm, 159), -4321);
-    AssertEq(tv.GetPcmSample(p.Pcm, 80), 0);
+    Assert(TeamVoice.HasFlag(p.Flags, 1));
+    Assert(TeamVoice.HasFlag(p.Flags, 2));
+    Assert(!TeamVoice.HasFlag(p.Flags, 4));
+    Assert(TeamVoice.HasFlag(p.Flags, 8));
+    AssertEq(TeamVoice.GetPcmSample(p.Pcm, 0), 1234);
+    AssertEq(TeamVoice.GetPcmSample(p.Pcm, 159), -4321);
+    AssertEq(TeamVoice.GetPcmSample(p.Pcm, 80), 0);
 }
 
 @Test
 fn envelope_rejects_corrupt_inputs(){
-    const pcm = tv.SilenceFrame();
-    AssertEq(tv.PackFrame(0, 0, 2, 0, Bytes.New(10)).Len(), 0);
-    AssertEq(tv.PackFrame(0, 0, 99, 0, pcm).Len(), 0);
-    Assert(!tv.UnpackFrame(Bytes.New(10)).Valid);
-    const good = tv.PackFrame(1, 2, 2, 0, pcm);
-    var bad = tv.CopyBytes(good);
+    const pcm = TeamVoice.SilenceFrame();
+    AssertEq(TeamVoice.PackFrame(0, 0, 2, 0, Bytes.New(10)).Len(), 0);
+    AssertEq(TeamVoice.PackFrame(0, 0, 99, 0, pcm).Len(), 0);
+    Assert(!TeamVoice.UnpackFrame(Bytes.New(10)).Valid);
+    const good = TeamVoice.PackFrame(1, 2, 2, 0, pcm);
+    var bad = TeamVoice.CopyBytes(good);
     AssertEq(bad.Len(), 336);
     bad[0] = 0;
-    Assert(!tv.UnpackFrame(bad).Valid);
-    const versionBad = tv.CopyBytes(good);
+    Assert(!TeamVoice.UnpackFrame(bad).Valid);
+    const versionBad = TeamVoice.CopyBytes(good);
     versionBad[2] = 9;
-    Assert(!tv.UnpackFrame(versionBad).Valid);
-    const codecBad = tv.CopyBytes(good);
+    Assert(!TeamVoice.UnpackFrame(versionBad).Valid);
+    const codecBad = TeamVoice.CopyBytes(good);
     codecBad[3] = 7;
-    Assert(!tv.UnpackFrame(codecBad).Valid);
-    const lenBad = tv.CopyBytes(good);
+    Assert(!TeamVoice.UnpackFrame(codecBad).Valid);
+    const lenBad = TeamVoice.CopyBytes(good);
     lenBad[14] = 1;
-    Assert(!tv.UnpackFrame(lenBad).Valid);
-    AssertEq(tv.WithPcmSample(pcm, 160, 1).Len(), 0);
-    AssertEq(tv.WithPcmSample(pcm, -1, 1).Len(), 0);
+    Assert(!TeamVoice.UnpackFrame(lenBad).Valid);
+    AssertEq(TeamVoice.WithPcmSample(pcm, 160, 1).Len(), 0);
+    AssertEq(TeamVoice.WithPcmSample(pcm, -1, 1).Len(), 0);
 }
 
 @Test
 fn fixed_point_gain_is_deterministic_and_clamped(){
-    const pcm = tv.WithPcmSample(tv.WithPcmSample(tv.SilenceFrame(), 0, 10000), 1, -10000);
-    const half = tv.ApplyGainQ16(pcm, 32768);
-    AssertEq(tv.GetPcmSample(half, 0), 5000);
-    AssertEq(tv.GetPcmSample(half, 1), -5000);
-    const double = tv.ApplyGainQ16(pcm, 131072);
-    AssertEq(tv.GetPcmSample(double, 0), 20000);
-    AssertEq(tv.GetPcmSample(double, 1), -20000);
-    const clipped = tv.ApplyGainQ16(pcm, tv.ClampGainQ16(99999999));
-    AssertEq(tv.GetPcmSample(clipped, 0), 32767);
-    AssertEq(tv.GetPcmSample(clipped, 1), -32768);
-    const muted = tv.ApplyGainQ16(pcm, 0);
-    AssertEq(tv.GetPcmSample(muted, 0), 0);
-    AssertEq(tv.ApplyGainQ16(Bytes.New(4), 65536).Len(), 0);
-    AssertEq(tv.ClampGainQ16(-5), 0);
+    const pcm = TeamVoice.WithPcmSample(TeamVoice.WithPcmSample(TeamVoice.SilenceFrame(), 0, 10000), 1, -10000);
+    const half = TeamVoice.ApplyGainQ16(pcm, 32768);
+    AssertEq(TeamVoice.GetPcmSample(half, 0), 5000);
+    AssertEq(TeamVoice.GetPcmSample(half, 1), -5000);
+    const double = TeamVoice.ApplyGainQ16(pcm, 131072);
+    AssertEq(TeamVoice.GetPcmSample(double, 0), 20000);
+    AssertEq(TeamVoice.GetPcmSample(double, 1), -20000);
+    const clipped = TeamVoice.ApplyGainQ16(pcm, TeamVoice.ClampGainQ16(99999999));
+    AssertEq(TeamVoice.GetPcmSample(clipped, 0), 32767);
+    AssertEq(TeamVoice.GetPcmSample(clipped, 1), -32768);
+    const muted = TeamVoice.ApplyGainQ16(pcm, 0);
+    AssertEq(TeamVoice.GetPcmSample(muted, 0), 0);
+    AssertEq(TeamVoice.ApplyGainQ16(Bytes.New(4), 65536).Len(), 0);
+    AssertEq(TeamVoice.ClampGainQ16(-5), 0);
 }

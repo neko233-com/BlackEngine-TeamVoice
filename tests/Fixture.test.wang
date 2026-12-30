@@ -1,29 +1,29 @@
-import "../src/Lib.wang" as tv;
-import "../src/Frame.wang" as frame;
+import "../src/Lib.wang" as TeamVoice;
+import "../src/Frame.wang" as FixtureTestVoiceFrame;
 
-fn digestPacket(p: frame.FramePacket, acc: int64) -> int64 {
+fn digestPacket(p: FixtureTestVoiceFrame.FramePacket, acc: int64) -> int64 {
     if (!p.Valid) { return acc * 31 + 7; }
     return acc * 31 + p.Seq * 13 + p.TimestampTicks * 3 +
-        tv.GetPcmSample(p.Pcm, 0) + tv.GetPcmSample(p.Pcm, 159) + p.Flags;
+        TeamVoice.GetPcmSample(p.Pcm, 0) + TeamVoice.GetPcmSample(p.Pcm, 159) + p.Flags;
 }
 
 fn replay(seed: int64) -> int64 {
-    const s = tv.NewSession("match", "p1", 0);
-    Assert(tv.Join(s, "match", "p1"));
-    tv.Step(s, 50);
-    Assert(tv.EnterRoom(s));
-    Assert(tv.AddMember(s, "u2", "Alice", false));
-    Assert(tv.SetPrioritySpeaker(s, true));
-    tv.SetGain(s, 32768);
-    Assert(tv.SetPtt(s, true));
+    const s = TeamVoice.NewSession("match", "p1", 0);
+    Assert(TeamVoice.Join(s, "match", "p1"));
+    TeamVoice.Step(s, 50);
+    Assert(TeamVoice.EnterRoom(s));
+    Assert(TeamVoice.AddMember(s, "u2", "Alice", false));
+    Assert(TeamVoice.SetPrioritySpeaker(s, true));
+    TeamVoice.SetGain(s, 32768);
+    Assert(TeamVoice.SetPtt(s, true));
     var acc: int64 = 17;
     var i: int64 = 0;
     while (i < 24) {
-        const pcm = tv.WithPcmSample(tv.SilenceFrame(), 0, seed + i * 100);
-        const out = tv.BuildOutboundFrame(s, pcm, false);
+        const pcm = TeamVoice.WithPcmSample(TeamVoice.SilenceFrame(), 0, seed + i * 100);
+        const out = TeamVoice.BuildOutboundFrame(s, pcm, false);
         AssertEq(out.Len(), 336);
-        AssertEq(tv.SubmitFrame(s, "u2", out), 0);
-        const played = tv.Step(s, 10);
+        AssertEq(TeamVoice.SubmitFrame(s, "u2", out), 0);
+        const played = TeamVoice.Step(s, 10);
         acc = digestPacket(played, acc);
         i += 1;
     }
